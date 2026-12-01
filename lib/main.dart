@@ -672,6 +672,7 @@ class _BasketBuilderState extends State<BasketBuilder> {
  final search=TextEditingController();
  final pasted=TextEditingController();
  final prices=<String,double>{};
+ final previous=<String,Map<String,double>>{};
  bool loading=false,confirmed=false;
  String query='';
  double get budget=>double.tryParse(amount.text.replaceAll(',',''))??0;
@@ -682,6 +683,7 @@ class _BasketBuilderState extends State<BasketBuilder> {
  void add(String symbol,String name,{double weight=0}){if(rows.any((r)=>r.symbol==symbol))return;setState(()=>rows.add(_BasketRow(symbol,name,weight)));confirmed=false;}
  Future<void> refreshPrices()async{final symbols=rows.map((r)=>r.symbol).where((s)=>s.isNotEmpty).toSet();if(symbols.isEmpty)return;setState(()=>loading=true);try{final got=await widget.onPrices(symbols);if(mounted)setState(()=>prices.addAll(got));}finally{if(mounted)setState(()=>loading=false);}}
  int qty(_BasketRow r){final p=prices[r.symbol]??0;return p>0&&budget>0?(budget*r.weight/100/p).floor():0;}
+ void snapshot(){previous.clear();for(final r in rows){previous[r.symbol]={'weight':r.weight};}}
  double deployed(_BasketRow r)=>qty(r)*(prices[r.symbol]??0);
  Future<void> pickImage()async{
   final f=await FilePicker.platform.pickFiles(type:FileType.image,withData:true);
@@ -732,14 +734,14 @@ class _BasketBuilderState extends State<BasketBuilder> {
    if(rows.isNotEmpty)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text('Weight total: ${weightTotal.toStringAsFixed(2)}%',style:TextStyle(fontWeight:FontWeight.bold,color:(weightTotal-100).abs()<0.02?green:red)),
     const SizedBox(height:6),const Text('Review the names and percentages. Total must equal 100%.',style:TextStyle(fontSize:12,color:Colors.blueGrey)),
-    const SizedBox(height:10),FilledButton(onPressed:(weightTotal-100).abs()<0.02&&budget>0?(){setState(()=>confirmed=true);refreshPrices();}:null,child:const Text('Confirm & calculate shares'))
+    const SizedBox(height:10),FilledButton(onPressed:(weightTotal-100).abs()<0.02&&budget>0?(){snapshot();setState(()=>confirmed=true);refreshPrices();}:null,child:const Text('Confirm & calculate shares'))
    ]))),
    if(loading)const Center(child:Padding(padding:EdgeInsets.all(16),child:CircularProgressIndicator())),
 
    if(confirmed&&!loading)...[
     Card(child:Padding(padding:const EdgeInsets.all(14),child:Row(children:[Expanded(child:Text('Share change key',style:const TextStyle(fontWeight:FontWeight.bold))),const Text('Added ',style:TextStyle(color:green,fontSize:12)),const Text('Reduced ',style:TextStyle(color:red,fontSize:12)),const Text('Unchanged',style:TextStyle(color:Colors.black54,fontSize:12))]))),
     const Text('Calculated quantities',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
-    ...rows.where((r)=>r.symbol.isNotEmpty).map((r){final p=prices[r.symbol]??0;final q=quantity(r);final prior=rows.indexWhere((x)=>x.symbol==r.symbol);final oldQty=prior<0?0:0;final changeColor=q>0?green:Colors.white;return Card(color:changeColor.withOpacity(q>0?.09:1),child:ListTile(title:Text(r.name.isEmpty?r.symbol:r.name),subtitle:Text('${r.symbol} • ${r.weight.toStringAsFixed(2)}% • ${p>0?inr(p):'Price unavailable'}'),trailing:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.end,children:[Text('$q shares',style:TextStyle(fontWeight:FontWeight.bold,color:q>0?green:Colors.black87)),Text(inr(deployed(r)),style:const TextStyle(fontSize:11,color:Colors.blueGrey))])));}),
+    ...rows.where((r)=>r.symbol.isNotEmpty).map((r){final p=prices[r.symbol]??0;final q=quantity(r);final old=previous[r.symbol];final oldq=old==null?-1:(p>0?(budget*(old['weight']??r.weight)/100/p).floor():-1);final diff=old==null?0:q-oldq;final tint=diff>0?green:diff<0?red:Colors.white;return Card(color:tint.withOpacity(diff==0?1:.10),child:ListTile(title:Text(r.name.isEmpty?r.symbol:r.name),subtitle:Text('${r.symbol} • ${r.weight.toStringAsFixed(2)}% • ${p>0?inr(p):'Price unavailable'}'),trailing:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.end,children:[Text('$q shares',style:TextStyle(fontWeight:FontWeight.bold,color:diff>0?green:diff<0?red:Colors.black87)),Text(inr(deployed(r)),style:const TextStyle(fontSize:11,color:Colors.blueGrey))])));}),
     Card(child:Padding(padding:const EdgeInsets.all(14),child:Text('Deployed: ${inr(rows.fold<double>(0,(s,r)=>s+deployed(r)))} • Cash remaining: ${inr(budget-rows.fold<double>(0,(s,r)=>s+deployed(r)))}',style:const TextStyle(fontWeight:FontWeight.bold))))
    ],
    const Padding(padding:EdgeInsets.all(8),child:Text('Price source: existing NSE end-of-day snapshots, not live quotes. Quantities are estimates and can change with execution prices.',style:TextStyle(color:Colors.blueGrey,fontSize:11)))

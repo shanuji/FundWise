@@ -407,7 +407,7 @@ class _HomeState extends State<Home> {
      if(mounted)toast('Imported ${accepted.length}; skipped ${skipped} duplicate(s); rejected ${invalid} invalid/oversell row(s). CSV supports EquityBasket exports and common Zerodha tradebook columns; PDF contract notes are not supported yet.');
    }catch(e){if(mounted)toast('CSV import failed: $e');}
  }
- @override Widget build(BuildContext c){if(!ready)return const Scaffold(body:Center(child:CircularProgressIndicator()));final pages=[dashboard(),basketPage(),ledgerPage(),reportsPage(),settingsPage()];return Scaffold(appBar:AppBar(title:const Text('EquityBasket',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:()=>importContractNote(),tooltip:'Import Zerodha contract note PDF',icon:const Icon(Icons.picture_as_pdf_rounded)),IconButton(onPressed:refreshingPrices?null:refreshPrices,icon:refreshingPrices?const SizedBox(width:20,height:20,child:CircularProgressIndicator(strokeWidth:2,color:Colors.white)):const Icon(Icons.refresh_rounded),tooltip:'Refresh EOD prices'),IconButton(onPressed:()=>addTrade(),icon:const Icon(Icons.add_chart),tooltip:'Add transaction')]),body:pages[tab],floatingActionButton:tab==1?FloatingActionButton.extended(onPressed:addBasket,icon:const Icon(Icons.add),label:const Text('New basket')):tab==2?FloatingActionButton.extended(onPressed:()=>addTrade(),icon:const Icon(Icons.add),label:const Text('Transaction')):null,bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const [NavigationDestination(icon:Icon(Icons.home_outlined),label:'Home'),NavigationDestination(icon:Icon(Icons.grid_view),label:'Baskets'),NavigationDestination(icon:Icon(Icons.receipt_long),label:'Ledger'),NavigationDestination(icon:Icon(Icons.query_stats),label:'Reports'),NavigationDestination(icon:Icon(Icons.tune),label:'Settings')]));}
+ @override Widget build(BuildContext c){if(!ready)return const Scaffold(body:Center(child:CircularProgressIndicator()));final pages=[dashboard(),basketPage(),ledgerPage(),reportsPage(),settingsPage(),basketBuilderPage()];return Scaffold(appBar:AppBar(title:const Text('EquityBasket',style:TextStyle(fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:()=>importContractNote(),tooltip:'Import Zerodha contract note PDF',icon:const Icon(Icons.picture_as_pdf_rounded)),IconButton(onPressed:refreshingPrices?null:refreshPrices,icon:refreshingPrices?const SizedBox(width:20,height:20,child:CircularProgressIndicator(strokeWidth:2,color:Colors.white)):const Icon(Icons.refresh_rounded),tooltip:'Refresh EOD prices'),IconButton(onPressed:()=>addTrade(),icon:const Icon(Icons.add_chart),tooltip:'Add transaction')]),body:pages[tab],floatingActionButton:tab==1?FloatingActionButton.extended(onPressed:addBasket,icon:const Icon(Icons.add),label:const Text('New basket')):tab==2?FloatingActionButton.extended(onPressed:()=>addTrade(),icon:const Icon(Icons.add),label:const Text('Transaction')):null,bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const [NavigationDestination(icon:Icon(Icons.home_outlined),label:'Home'),NavigationDestination(icon:Icon(Icons.grid_view),label:'Baskets'),NavigationDestination(icon:Icon(Icons.receipt_long),label:'Ledger'),NavigationDestination(icon:Icon(Icons.query_stats),label:'Reports'),NavigationDestination(icon:Icon(Icons.tune),label:'Settings'),NavigationDestination(icon:Icon(Icons.calculate_outlined),label:'Builder')]));}
  Widget title(String s,{VoidCallback? onTap})=>Row(children:[Expanded(child:Text(s,style:const TextStyle(fontSize:20,fontWeight:FontWeight.bold,color:navy))),if(onTap!=null)TextButton(onPressed:onTap,child:const Text('View all'))]);
  Widget metric(String s,String v)=>Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(s,style:const TextStyle(color:Colors.white70,fontSize:12)),const SizedBox(height:5),Text(v,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600))]));
  Widget dashboard()=>ListView(padding:const EdgeInsets.all(16),children:[
@@ -636,6 +636,13 @@ class _HomeState extends State<Home> {
    ]);
  }
  Widget reportCard(String s,String v,IconData i,[Color c=blue])=>Card(child:ListTile(leading:Icon(i,color:c),title:Text(s),trailing:Text(v,style:TextStyle(color:c,fontWeight:FontWeight.bold))));
+
+ Widget basketBuilderPage()=>BasketBuilder(directory:stockDirectory,onLoadDirectory:loadStockDirectory,onPrices:_fetchBasketPrices);
+ Future<Map<String,double>> _fetchBasketPrices(Set<String> symbols) async {
+   final result=await fetchNsePrices(symbols);
+   if(result.prices.isNotEmpty){prices.addAll(result.prices);pricesUpdatedAt=DateTime.now().toIso8601String();await save();}
+   return result.prices;
+ }
  Widget settingsPage()=>ListView(padding:const EdgeInsets.all(16),children:[
    title('Settings'),
    Card(child:ListTile(leading:const Icon(Icons.cloud_download,color:blue),title:const Text('Refresh NSE/BSE prices'),subtitle:Text(refreshingPrices?'Fetching latest available end-of-day prices…':pricesUpdatedAt==null?'Free public data • End-of-day, not live':'Last refreshed: '+DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.tryParse(pricesUpdatedAt!)??DateTime.now())),trailing:refreshingPrices?const SizedBox(width:20,height:20,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.refresh),onTap:refreshingPrices?null:refreshPrices)),
@@ -648,4 +655,96 @@ class _HomeState extends State<Home> {
    const Padding(padding:EdgeInsets.all(12),child:Text('CAGR is shown only for a single initial buy. With recurring buys and sells, use XIRR. Tax outcomes depend on current law and personal circumstances; estimates are not tax advice.',style:TextStyle(color:Colors.blueGrey,fontSize:12))),
  ]);
  Future<void> pricePicker()async{final symbols=all().keys.toList()..sort();if(symbols.isEmpty){toast('Add a buy transaction first.');return;}showModalBottomSheet(context:context,builder:(x)=>SafeArea(child:ListView(shrinkWrap:true,children:[const ListTile(title:Text('Select a holding to update price')),...symbols.map((s)=>ListTile(title:Text(s),subtitle:Text(money.format(prices[s]??0)),trailing:const Icon(Icons.edit),onTap:(){Navigator.pop(x);setPrice(s);} ))])));}
+}
+
+
+class BasketBuilder extends StatefulWidget {
+ final Map<String,String> directory;
+ final Future<void> Function() onLoadDirectory;
+ final Future<Map<String,double>> Function(Set<String>) onPrices;
+ const BasketBuilder({super.key,required this.directory,required this.onLoadDirectory,required this.onPrices});
+ @override State<BasketBuilder> createState()=>_BasketBuilderState();
+}
+class _BasketRow {String symbol,name;double weight;_BasketRow(this.symbol,this.name,this.weight);}
+class _BasketBuilderState extends State<BasketBuilder> {
+ final rows=<_BasketRow>[];
+ final amount=TextEditingController(text:'295000');
+ final search=TextEditingController();
+ final pasted=TextEditingController();
+ final prices=<String,double>{};
+ final previous=<String,Map<String,double>>{};
+ bool loading=false,confirmed=false;
+ String query='';
+ double get budget=>double.tryParse(amount.text.replaceAll(',',''))??0;
+ double get weightTotal=>rows.fold(0.0,(s,r)=>s+r.weight);
+ String inr(num n)=>'₹${NumberFormat('#,##,##0.00','en_IN').format(n)}';
+ @override void dispose(){amount.dispose();search.dispose();pasted.dispose();super.dispose();}
+ void markChanged()=>setState(()=>confirmed=false);
+ void add(String symbol,String name,{double weight=0}){if(rows.any((r)=>r.symbol==symbol))return;setState(()=>rows.add(_BasketRow(symbol,name,weight)));confirmed=false;}
+ Future<void> refreshPrices()async{final symbols=rows.map((r)=>r.symbol).where((s)=>s.isNotEmpty).toSet();if(symbols.isEmpty)return;setState(()=>loading=true);try{final got=await widget.onPrices(symbols);if(mounted)setState(()=>prices.addAll(got));}finally{if(mounted)setState(()=>loading=false);}}
+ int qty(_BasketRow r){final p=prices[r.symbol]??0;return p>0&&budget>0?(budget*r.weight/100/p).floor():0;}
+ void snapshot(){previous.clear();for(final r in rows){previous[r.symbol]={'weight':r.weight};}}
+ double deployed(_BasketRow r)=>qty(r)*(prices[r.symbol]??0);
+ Future<void> pickImage()async{
+  final f=await FilePicker.platform.pickFiles(type:FileType.image,withData:true);
+  if(f==null||f.files.single.bytes==null)return;
+  try{
+   final recognizer=TextRecognizer(script:TextRecognitionScript.latin);
+   final input=InputImage.fromBytes(bytes:f.files.single.bytes!,metadata:InputImageMetadata(size:const Size(1000,1600),rotation:InputImageRotation.rotation0,format:InputImageFormat.nv21,bytesPerRow:1000));
+   final result=await recognizer.processImage(input);
+   await recognizer.close();
+   final extracted=result.text;
+   if(extracted.trim().isEmpty){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No readable text found in image.')));return;}
+   final candidates=<MapEntry<String,double>>[];
+   for(final line in extracted.split('\\n')){
+    final percent=RegExp(r'([0-9]+(?:\\.[0-9]+)?)\\s*%').firstMatch(line);
+    if(percent==null)continue;
+    final weight=double.tryParse(percent.group(1)!)??0;
+    final name=line.replaceFirst(percent.group(0)!,' ').replaceAll(RegExp(r'[|•]'),' ').trim();
+    if(name.isEmpty)continue;
+    final match=widget.directory.entries.where((e)=>e.key.toLowerCase()==name.toLowerCase()||e.value.toLowerCase()==name.toLowerCase()||e.value.toLowerCase().contains(name.toLowerCase())||name.toLowerCase().contains(e.value.toLowerCase())).firstOrNull;
+    if(match!=null)candidates.add(MapEntry(match.key,weight));
+   }
+   if(!mounted)return;
+   if(candidates.isNotEmpty){setState(()=>rows.addAll(candidates.where((e)=>!rows.any((r)=>r.symbol==e.key)).map((e)=>_BasketRow(e.key,widget.directory[e.key]??e.key,e.value))));ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Extracted ${candidates.length} stock weights. Review every row before calculating.')));}
+   else{showDialog(context:context,builder:(c)=>AlertDialog(title:const Text('Text extracted, no matches found'),content:SingleChildScrollView(child:Text(extracted)),actions:[TextButton(onPressed:(){Navigator.pop(c);pasted.text=extracted;},child:const Text('Use extracted text'))]));}
+  }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Image OCR failed: $e')));}
+ }
+ void importPasted(){final added=<String>[];for(final line in pasted.text.split(RegExp(r'[\\n;]+'))){final m=RegExp(r'^\\s*(.+?)\\s+([0-9]+(?:\\.[0-9]+)?)\\s*%?\\s*$').firstMatch(line);if(m==null)continue;final name=m.group(1)!.trim();final weight=double.tryParse(m.group(2)!)??0;final found=widget.directory.entries.where((e)=>e.key.toLowerCase()==name.toLowerCase()||e.value.toLowerCase()==name.toLowerCase()||e.value.toLowerCase().contains(name.toLowerCase())).firstOrNull;if(found!=null&&!rows.any((r)=>r.symbol==found.key)){rows.add(_BasketRow(found.key,found.value,weight));added.add(found.key);}}setState(()=>confirmed=false);}
+ @override Widget build(BuildContext context){
+  final suggestions=widget.directory.entries.where((e)=>query.isNotEmpty&&(e.key.toLowerCase().contains(query.toLowerCase())||e.value.toLowerCase().contains(query.toLowerCase()))).take(10).toList();
+  return ListView(padding:const EdgeInsets.all(16),children:[
+   Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xFF0B1F43),Color(0xFF2865A8)]),borderRadius:BorderRadius.circular(20)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    const Text('WEIGHTED BASKET BUILDER',style:TextStyle(color:Colors.white70,fontSize:11,letterSpacing:1.1)),const SizedBox(height:8),
+    const Text('Turn target weights into whole shares.',style:TextStyle(color:Colors.white,fontSize:20,fontWeight:FontWeight.bold)),const SizedBox(height:14),
+    TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),style:const TextStyle(color:Colors.white,fontSize:22,fontWeight:FontWeight.bold),decoration:const InputDecoration(labelText:'Total investment amount',labelStyle:TextStyle(color:Colors.white70),prefixText:'₹ ',prefixStyle:TextStyle(color:Colors.white),enabledBorder:UnderlineInputBorder(borderSide:BorderSide(color:Colors.white54)),focusedBorder:UnderlineInputBorder(borderSide:BorderSide(color:Colors.white))),onChanged:(_)=>markChanged())
+   ])),
+   const SizedBox(height:12),
+   Row(children:[Expanded(child:OutlinedButton.icon(onPressed:pickImage,icon:const Icon(Icons.add_photo_alternate_outlined),label:const Text('Upload image'))),const SizedBox(width:8),Expanded(child:OutlinedButton.icon(onPressed:widget.onLoadDirectory,icon:const Icon(Icons.sync),label:const Text('Load stock list')))]),
+   Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Paste extracted rows',style:TextStyle(fontWeight:FontWeight.bold)),const SizedBox(height:6),TextField(controller:pasted,minLines:2,maxLines:5,decoration:const InputDecoration(hintText:'Company name 5.47%\nAnother company 4.25%')),Align(alignment:Alignment.centerRight,child:TextButton(onPressed:importPasted,child:const Text('Add pasted rows')))]))),
+   TextField(controller:search,decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Search stock name or NSE symbol'),onChanged:(v)=>setState(()=>query=v)),
+   if(suggestions.isNotEmpty)Card(child:Column(children:suggestions.map((e)=>ListTile(dense:true,title:Text(e.value),subtitle:Text(e.key),trailing:const Icon(Icons.add_circle_outline),onTap:(){add(e.key,e.value);search.clear();setState(()=>query='');})).toList())),
+   const SizedBox(height:8),Row(children:[const Expanded(child:Text('Review target weights',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold))),TextButton.icon(onPressed:()=>setState(()=>rows.add(_BasketRow('','',0))),icon:const Icon(Icons.add),label:const Text('Add row'))]),
+   if(rows.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('Upload an image, paste rows, or search for a stock to start.'))),
+   ...rows.asMap().entries.map((entry){final i=entry.key,r=entry.value;return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(children:[
+    Row(children:[Expanded(child:Text(r.name.isEmpty?'Stock ${i+1}':r.name,style:const TextStyle(fontWeight:FontWeight.bold))),IconButton(onPressed:()=>setState(()=>rows.removeAt(i)),icon:const Icon(Icons.delete_outline,color:red))]),
+    Row(children:[Expanded(child:TextFormField(initialValue:r.symbol,decoration:const InputDecoration(labelText:'NSE symbol'),onChanged:(v){r.symbol=v.toUpperCase().trim();confirmed=false;})),const SizedBox(width:10),SizedBox(width:100,child:TextFormField(initialValue:r.weight.toStringAsFixed(2),keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Weight %'),onChanged:(v){r.weight=double.tryParse(v)??0;confirmed=false;setState((){});} ))]),
+    if(prices.containsKey(r.symbol))Align(alignment:Alignment.centerLeft,child:Text('EOD price: ${inr(prices[r.symbol]!)}',style:const TextStyle(color:Colors.blueGrey,fontSize:12)))
+   ])));}),
+   if(rows.isNotEmpty)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Text('Weight total: ${weightTotal.toStringAsFixed(2)}%',style:TextStyle(fontWeight:FontWeight.bold,color:(weightTotal-100).abs()<0.02?green:red)),
+    const SizedBox(height:6),const Text('Review the names and percentages. Total must equal 100%.',style:TextStyle(fontSize:12,color:Colors.blueGrey)),
+    const SizedBox(height:10),FilledButton(onPressed:(weightTotal-100).abs()<0.02&&budget>0?(){snapshot();setState(()=>confirmed=true);refreshPrices();}:null,child:const Text('Confirm & calculate shares'))
+   ]))),
+   if(loading)const Center(child:Padding(padding:EdgeInsets.all(16),child:CircularProgressIndicator())),
+
+   if(confirmed&&!loading)...[
+    Card(child:Padding(padding:const EdgeInsets.all(14),child:Row(children:[Expanded(child:Text('Share change key',style:const TextStyle(fontWeight:FontWeight.bold))),const Text('Added ',style:TextStyle(color:green,fontSize:12)),const Text('Reduced ',style:TextStyle(color:red,fontSize:12)),const Text('Unchanged',style:TextStyle(color:Colors.black54,fontSize:12))]))),
+    const Text('Calculated quantities',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
+    ...rows.where((r)=>r.symbol.isNotEmpty).map((r){final p=prices[r.symbol]??0;final q=quantity(r);final old=previous[r.symbol];final oldq=old==null?-1:(p>0?(budget*(old['weight']??r.weight)/100/p).floor():-1);final diff=old==null?0:q-oldq;final tint=diff>0?green:diff<0?red:Colors.white;return Card(color:tint.withOpacity(diff==0?1:.10),child:ListTile(title:Text(r.name.isEmpty?r.symbol:r.name),subtitle:Text('${r.symbol} • ${r.weight.toStringAsFixed(2)}% • ${p>0?inr(p):'Price unavailable'}'),trailing:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.end,children:[Text('$q shares',style:TextStyle(fontWeight:FontWeight.bold,color:diff>0?green:diff<0?red:Colors.black87)),Text(inr(deployed(r)),style:const TextStyle(fontSize:11,color:Colors.blueGrey))])));}),
+    Card(child:Padding(padding:const EdgeInsets.all(14),child:Text('Deployed: ${inr(rows.fold<double>(0,(s,r)=>s+deployed(r)))} • Cash remaining: ${inr(budget-rows.fold<double>(0,(s,r)=>s+deployed(r)))}',style:const TextStyle(fontWeight:FontWeight.bold))))
+   ],
+   const Padding(padding:EdgeInsets.all(8),child:Text('Price source: existing NSE end-of-day snapshots, not live quotes. Quantities are estimates and can change with execution prices.',style:TextStyle(color:Colors.blueGrey,fontSize:11)))
+  ]);
+ }
 }

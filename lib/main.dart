@@ -683,7 +683,31 @@ class _BasketBuilderState extends State<BasketBuilder> {
  Future<void> refreshPrices()async{final symbols=rows.map((r)=>r.symbol).where((s)=>s.isNotEmpty).toSet();if(symbols.isEmpty)return;setState(()=>loading=true);try{final got=await widget.onPrices(symbols);if(mounted)setState(()=>prices.addAll(got));}finally{if(mounted)setState(()=>loading=false);}}
  int qty(_BasketRow r){final p=prices[r.symbol]??0;return p>0&&budget>0?(budget*r.weight/100/p).floor():0;}
  double deployed(_BasketRow r)=>qty(r)*(prices[r.symbol]??0);
- Future<void> pickImage()async{final f=await FilePicker.platform.pickFiles(type:FileType.image,withData:true);if(f==null)return;if(!mounted)return;showDialog(context:context,builder:(c)=>AlertDialog(title:const Text('Image selected'),content:const Text('Image OCR is not yet connected in this build. You can paste extracted stock names and weights below, or add/edit them manually. Values will be reviewed before calculation.'),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('OK'))]));}
+ Future<void> pickImage()async{
+  final f=await FilePicker.platform.pickFiles(type:FileType.image,withData:true);
+  if(f==null||f.files.single.bytes==null)return;
+  try{
+   final recognizer=TextRecognizer(script:TextRecognitionScript.latin);
+   final input=InputImage.fromBytes(bytes:f.files.single.bytes!,metadata:InputImageMetadata(size:const Size(1000,1600),rotation:InputImageRotation.rotation0,format:InputImageFormat.nv21,bytesPerRow:1000));
+   final result=await recognizer.processImage(input);
+   await recognizer.close();
+   final extracted=result.text;
+   if(extracted.trim().isEmpty){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No readable text found in image.')));return;}
+   final candidates=<MapEntry<String,double>>[];
+   for(final line in extracted.split('\\n')){
+    final percent=RegExp(r'([0-9]+(?:\\.[0-9]+)?)\\s*%').firstMatch(line);
+    if(percent==null)continue;
+    final weight=double.tryParse(percent.group(1)!)??0;
+    final name=line.replaceFirst(percent.group(0)!,' ').replaceAll(RegExp(r'[|•]'),' ').trim();
+    if(name.isEmpty)continue;
+    final match=widget.directory.entries.where((e)=>e.key.toLowerCase()==name.toLowerCase()||e.value.toLowerCase()==name.toLowerCase()||e.value.toLowerCase().contains(name.toLowerCase())||name.toLowerCase().contains(e.value.toLowerCase())).firstOrNull;
+    if(match!=null)candidates.add(MapEntry(match.key,weight));
+   }
+   if(!mounted)return;
+   if(candidates.isNotEmpty){setState(()=>rows.addAll(candidates.where((e)=>!rows.any((r)=>r.symbol==e.key)).map((e)=>_BasketRow(e.key,widget.directory[e.key]??e.key,e.value))));ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Extracted ${candidates.length} stock weights. Review every row before calculating.')));}
+   else{showDialog(context:context,builder:(c)=>AlertDialog(title:const Text('Text extracted, no matches found'),content:SingleChildScrollView(child:Text(extracted)),actions:[TextButton(onPressed:(){Navigator.pop(c);pasted.text=extracted;},child:const Text('Use extracted text'))]));}
+  }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Image OCR failed: $e')));}
+ }
  void importPasted(){final added=<String>[];for(final line in pasted.text.split(RegExp(r'[\\n;]+'))){final m=RegExp(r'^\\s*(.+?)\\s+([0-9]+(?:\\.[0-9]+)?)\\s*%?\\s*$').firstMatch(line);if(m==null)continue;final name=m.group(1)!.trim();final weight=double.tryParse(m.group(2)!)??0;final found=widget.directory.entries.where((e)=>e.key.toLowerCase()==name.toLowerCase()||e.value.toLowerCase()==name.toLowerCase()||e.value.toLowerCase().contains(name.toLowerCase())).firstOrNull;if(found!=null&&!rows.any((r)=>r.symbol==found.key)){rows.add(_BasketRow(found.key,found.value,weight));added.add(found.key);}}setState(()=>confirmed=false);}
  @override Widget build(BuildContext context){
   final suggestions=widget.directory.entries.where((e)=>query.isNotEmpty&&(e.key.toLowerCase().contains(query.toLowerCase())||e.value.toLowerCase().contains(query.toLowerCase()))).take(10).toList();

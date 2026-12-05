@@ -22,13 +22,22 @@ jobs:
           channel: stable
           cache: true
       - name: Generate Android scaffolding
-        run: flutter create --platforms android --org com.shanuji .
+        run: |
+          flutter create --platforms android --org com.shanuji .
           sed -i 's/android:label="basktiq"/android:label="BasktIQ"/' android/app/src/main/AndroidManifest.xml
-      - run: flutter pub get
+      - name: Install dependencies
+        run: flutter pub get
       - name: Run tests
         run: flutter test
       - name: Build APK
         run: flutter build apk --release
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BasktIQ-Android-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
       - name: Publish APK to latest Release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2

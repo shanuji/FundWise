@@ -1,4 +1,4 @@
-name: equity_basket
+name: basktiq
 description: BasktIQ - smart smallcase basket builder and portfolio manager.
 publish_to: 'none'
 version: 1.0.0+1

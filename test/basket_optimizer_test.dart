@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:equity_basket/basket_models.dart';
-import 'package:equity_basket/basket_optimizer.dart';
+import 'package:basktiq/basket_models.dart';
+import 'package:basktiq/basket_optimizer.dart';
 
 void main() {
   const optimizer = BasketOptimizer();

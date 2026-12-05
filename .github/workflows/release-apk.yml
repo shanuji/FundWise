@@ -20,6 +20,7 @@ jobs:
           cache: true
       - name: Generate Android scaffolding
         run: flutter create --platforms android --org com.shanuji .
+          sed -i 's/android:label="basktiq"/android:label="BasktIQ"/' android/app/src/main/AndroidManifest.xml
       - run: flutter pub get
       - name: Run tests
         run: flutter test

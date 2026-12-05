@@ -1,3 +1,4 @@
+import 'basket_builder_page.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -168,10 +169,11 @@ class _HomeState extends State<Home> {
    }),
    const SizedBox(height:12),title('Quick actions'),
    Row(children:[Expanded(child:action(Icons.add_circle_outline,'Buy / Sell',()=>addTrade())),Expanded(child:action(Icons.upload_file,'Import CSV',importCsv)),Expanded(child:action(Icons.download,'Export CSV',exportCsv))]),
+   const SizedBox(height:14),Card(child:ListTile(leading:const Icon(Icons.auto_awesome,color:blue),title:const Text('Build a basket'),subtitle:const Text('Import a screenshot, set target weights and calculate quantities'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const BasketBuilderPage())))),
    const SizedBox(height:14),const Text('Prices are manual. Live market quotes are not connected yet.',style:TextStyle(color:Colors.blueGrey,fontSize:12)),
  ]);
  Widget action(IconData i,String s,VoidCallback f)=>Card(child:InkWell(onTap:f,borderRadius:BorderRadius.circular(12),child:Padding(padding:const EdgeInsets.all(12),child:Column(children:[Icon(i,color:blue),const SizedBox(height:6),Text(s,style:const TextStyle(fontSize:12))]))));
- Widget basketPage()=>ListView(padding:const EdgeInsets.all(16),children:[title('All baskets'),...baskets.map((b){
+ Widget basketPage()=>ListView(padding:const EdgeInsets.all(16),children:[title('All baskets'),Card(child:ListTile(leading:const Icon(Icons.auto_awesome,color:blue),title:const Text('Build a new basket'),subtitle:const Text('Create a target-weight basket and calculate whole-share quantities'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const BasketBuilderPage())))),...baskets.map((b){
   final h=holdings(b.id);final i=h.values.fold(0.0,(s,x)=>s+x.cost),v=h.values.fold(0.0,(s,x)=>s+x.value);
   return Card(child:ExpansionTile(title:Text(b.name,style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text('${h.length} active holdings • ${byBasket(b.id).length} trades'),leading:const Icon(Icons.account_balance_wallet,color:blue),children:[
     Padding(padding:const EdgeInsets.all(12),child:Column(children:[

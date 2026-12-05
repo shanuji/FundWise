@@ -1,7 +1,7 @@
 name: Build and publish latest APK
 on:
   push:
-    branches: [equitybasket-rebuild, main]
+    branches: [equitybasket-rebuild, basktiq-v1, main]
   workflow_dispatch:
 permissions:
   contents: write
@@ -30,9 +30,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Latest EquityBasket APK
+          name: Latest BasktIQ APK
           body: |
-            Latest EquityBasket Android APK.
+            Latest BasktIQ Android APK.
             Download app-release.apk from Assets.
             Personal release build, not signed for Play Store publishing.
           files: build/app/outputs/flutter-apk/app-release.apk

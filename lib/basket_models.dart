@@ -28,14 +28,14 @@ class BasketPrice {
   final double price;
   final DateTime fetchedAt;
   final String source;
-  final bool isDelayed;
+  final bool? isDelayed;
 
   const BasketPrice({
     required this.symbol,
     required this.price,
     required this.fetchedAt,
     required this.source,
-    this.isDelayed = false,
+    this.isDelayed,
   });
 }
 

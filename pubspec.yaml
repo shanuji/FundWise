@@ -1,5 +1,5 @@
-name: equity_basket
-description: Personal Indian equity basket tracker.
+name: basktiq
+description: BasktIQ - smart smallcase basket builder and portfolio manager.
 publish_to: 'none'
 version: 1.0.0+1
 environment:
@@ -12,6 +12,8 @@ dependencies:
   file_picker: ^8.1.2
   intl: ^0.19.0
   csv: ^6.0.0
+  http: ^1.2.2
+  google_mlkit_text_recognition: ^0.15.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

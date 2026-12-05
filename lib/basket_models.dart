@@ -54,7 +54,6 @@ class BasketAllocationLine {
     required this.allocatedValue,
   });
 
-  double get actualWeight => allocatedValue;
   double get deviation => allocatedValue - targetValue;
 }
 

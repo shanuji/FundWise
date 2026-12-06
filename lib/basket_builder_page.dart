@@ -139,14 +139,14 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                RawAutocomplete<String>(
+                RawAutocomplete<NseStockSuggestion>(
                   textEditingController: name,
                   focusNode: nameFocus,
-                  displayStringForOption: (option) => option,
-                  optionsBuilder: (value) => NseSymbolLookup.suggestLocal(value.text),
+                  displayStringForOption: (option) => option.name,
+                  optionsBuilder: (value) => NseSymbolLookup.suggest(value.text),
                   onSelected: (selection) {
-                    final known = NseSymbolLookup.knownSymbol(selection);
-                    if (known != null) symbol.text = known;
+                    name.text = selection.name;
+                    symbol.text = selection.symbol;
                   },
                   fieldViewBuilder: (context, controller, focusNode, onSubmitted) =>
                       TextFormField(
@@ -172,8 +172,8 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                           children: options.map((option) => ListTile(
                             dense: true,
                             leading: const Icon(Icons.show_chart_rounded, color: _blue),
-                            title: Text(option, maxLines: 1, overflow: TextOverflow.ellipsis),
-                            subtitle: Text(NseSymbolLookup.knownSymbol(option) ?? 'Select company'),
+                            title: Text(option.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text(option.symbol),
                             onTap: () => onSelected(option),
                           )).toList(),
                         ),

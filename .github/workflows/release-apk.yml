@@ -1,8 +1,11 @@
 name: Build and publish latest APK
 on:
   push:
-    branches: [equitybasket-rebuild, main]
+    branches: [equitybasket-rebuild, basktiq-v1, main]
   workflow_dispatch:
+concurrency:
+  group: basktiq-android-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: write
 jobs:
@@ -19,20 +22,80 @@ jobs:
           channel: stable
           cache: true
       - name: Generate Android scaffolding
-        run: flutter create --platforms android --org com.shanuji .
-      - run: flutter pub get
+        run: |
+          flutter create --platforms android --org com.shanuji .
+          # Keep the Android launcher activity package, Gradle namespace and
+          # installed application ID identical. The checked-in Gradle file
+          # previously retained the old com.example.fundwise identifiers.
+          sed -i 's/namespace "com.example.fundwise"/namespace "com.shanuji.basktiq"/' android/app/build.gradle
+          sed -i 's/applicationId "com.example.fundwise"/applicationId "com.shanuji.basktiq"/' android/app/build.gradle
+          sed -i 's/android:label="basktiq"/android:label="BasktIQ"/' android/app/src/main/AndroidManifest.xml
+          # ML Kit's plugin references optional language recognizers that are
+          # not bundled by the Latin-only dependency. Disable R8 minification
+          # for this personal APK so those optional references do not break
+          # release packaging (debug builds do not run this R8 step).
+          python3 - <<'PY'
+          from pathlib import Path
+          gradle = Path("android/app/build.gradle")
+          source = gradle.read_text()
+          old = """        release {
+                      signingConfig signingConfigs.debug
+                  }"""
+          new = """        release {
+                      signingConfig signingConfigs.debug
+                      minifyEnabled false
+                      shrinkResources false
+                  }"""
+          if old not in source:
+              raise SystemExit("Could not locate release buildTypes block in generated Gradle file")
+          gradle.write_text(source.replace(old, new, 1))
+          PY
+          echo "Android package configuration:"
+          grep -A5 -B1 'release {' android/app/build.gradle
+          grep -E 'namespace|applicationId' android/app/build.gradle
+          grep 'android:label' android/app/src/main/AndroidManifest.xml
+          find android/app/src/main -name MainActivity.kt -o -name MainActivity.java
+      - name: Install dependencies
+        run: flutter pub get
       - name: Run tests
         run: flutter test
-      - name: Build APK
-        run: flutter build apk --release
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'android/settings.gradle.kts') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+      - name: Build APK (retry transient repository rate limits)
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if flutter build apk --release; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Build failed; waiting before retry $((attempt + 1))..."
+              sleep $((attempt * 30))
+            fi
+          done
+          exit 1
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BasktIQ-Android-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
       - name: Publish APK to latest Release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Latest EquityBasket APK
+          name: Latest BasktIQ APK
           body: |
-            Latest EquityBasket Android APK.
+            Latest BasktIQ Android APK.
             Download app-release.apk from Assets.
             Personal release build, not signed for Play Store publishing.
           files: build/app/outputs/flutter-apk/app-release.apk

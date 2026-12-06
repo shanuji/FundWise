@@ -10,11 +10,6 @@ void main() {
   });
 
   testWidgets('BasktIQ overview renders the basket-building workflow', (tester) async {
-    await tester.view.setPhysicalSize(const Size(1080, 1920));
-    await tester.view.setDevicePixelRatio(1);
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
     await tester.pumpWidget(const BasktIQApp());
     await tester.pumpAndSettle();
 

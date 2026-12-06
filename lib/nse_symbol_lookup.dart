@@ -1,0 +1,136 @@
+import 'dart:convert';
+
+import 'package:csv/csv.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Resolves company names to NSE trading symbols using NSE's published
+/// equity-segment security master. The user must review ambiguous/unmatched
+/// results; this is symbol lookup, not a price feed.
+class NseSymbolLookup {
+  static const _url = 'https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv';
+  static const _cacheKey = 'basktiq_nse_symbol_master_csv';
+  static const _cacheTimeKey = 'basktiq_nse_symbol_master_time';
+
+  static const Map<String, String> _knownAliases = {
+    'cyient dlm ltd': 'CYIENTDLM',
+    'cyient dlm': 'CYIENTDLM',
+    'inox india ltd': 'INOXINDIA',
+    'inox india': 'INOXINDIA',
+    'gland pharma ltd': 'GLAND',
+    'gland pharma': 'GLAND',
+    'rbl bank ltd': 'RBLBANK',
+    'rbl bank': 'RBLBANK',
+    'state bank of india': 'SBIN',
+    'sbi': 'SBIN',
+    'billionbrains garage ventures ltd': 'GROWW',
+    'billionbrains garage ventures': 'GROWW',
+    'biocon limited': 'BIOCON',
+    'biocon': 'BIOCON',
+    'ashok leyland limited': 'ASHOKLEY',
+    'ashok leyland': 'ASHOKLEY',
+    'lenskart solutions ltd': 'LENSKART',
+    'lenskart solutions': 'LENSKART',
+    'samvardhana motherson international limited': 'MOTHERSON',
+    'samvardhana motherson international': 'MOTHERSON',
+    'fsn e-commerce ventures limited': 'NYKAA',
+    'fsn e-commerce ventures': 'NYKAA',
+    'bharat heavy electricals ltd': 'BHEL',
+    'bharat heavy electricals': 'BHEL',
+    'bharti airtel ltd': 'BHARTIARTL',
+    'bharti airtel': 'BHARTIARTL',
+    'arvind ltd': 'ARVIND',
+    'arvind': 'ARVIND',
+    'bharat electronics ltd': 'BEL',
+    'bharat electronics': 'BEL',
+    'adani ports and special economic zone ltd': 'ADANIPORTS',
+    'adani ports and special economic zone': 'ADANIPORTS',
+    'marico limited': 'MARICO',
+    'marico': 'MARICO',
+    'global health ltd': 'MEDANTA',
+    'global health': 'MEDANTA',
+  };
+
+  static String _normalise(String value) => value
+      .toLowerCase()
+      .replaceAll('&', ' and ')
+      .replaceAll(RegExp(r'\\b(limited|ltd|private|pvt)\\b'), ' ')
+      .replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+  static Future<String?> resolve(String companyName) async {
+    final name = companyName.trim();
+    if (name.isEmpty) return null;
+    final alias = _knownAliases[_normalise(name)];
+    if (alias != null) return alias;
+
+    final rows = await _loadRows();
+    if (rows == null) return null;
+    final target = _normalise(name);
+    if (target.isEmpty) return null;
+
+    final matches = <String>{};
+    for (final row in rows) {
+      if (row.length < 2) continue;
+      final symbol = row[0].toString().trim().toUpperCase();
+      final company = _normalise(row[1].toString());
+      if (symbol.isEmpty || company.isEmpty) continue;
+      if (company == target) matches.add(symbol);
+    }
+    if (matches.length == 1) return matches.first;
+
+    // Conservative fallback for common OCR omissions such as a missing
+    // "Limited". Only accept a unique close prefix/containment match.
+    final candidates = <String>{};
+    for (final row in rows) {
+      if (row.length < 2) continue;
+      final symbol = row[0].toString().trim().toUpperCase();
+      final company = _normalise(row[1].toString());
+      if (symbol.isEmpty || company.isEmpty) continue;
+      if (company.startsWith(target) || target.startsWith(company)) {
+        if ((company.length - target.length).abs() <= 5) candidates.add(symbol);
+      }
+    }
+    return candidates.length == 1 ? candidates.first : null;
+  }
+
+  static Future<List<List<dynamic>>?> _loadRows() async {
+    final prefs = await SharedPreferences.getInstance();
+    final cached = prefs.getString(_cacheKey);
+    final cachedAt = prefs.getInt(_cacheTimeKey) ?? 0;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (cached != null && now - cachedAt < const Duration(days: 7).inMilliseconds) {
+      try {
+        return const CsvToListConverter(eol: '\n').convert(cached);
+      } catch (_) {}
+    }
+
+    try {
+      final response = await http.get(
+        Uri.parse(_url),
+        headers: const {
+          'User-Agent': 'Mozilla/5.0 (Android) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
+          'Accept': 'text/csv,*/*',
+          'Referer': 'https://www.nseindia.com/',
+        },
+      ).timeout(const Duration(seconds: 12));
+      if (response.statusCode == 200 && response.body.length > 1000) {
+        // Validate that the downloaded file is a CSV with a symbol column.
+        final rows = const CsvToListConverter(eol: '\n').convert(utf8.decode(response.bodyBytes));
+        if (rows.isNotEmpty && rows.first.any((cell) => cell.toString().toUpperCase().contains('SYMBOL'))) {
+          await prefs.setString(_cacheKey, utf8.decode(response.bodyBytes));
+          await prefs.setInt(_cacheTimeKey, now);
+          return rows;
+        }
+      }
+    } catch (_) {
+      // NSE may block direct mobile requests. Retain the last known-good cache.
+    }
+
+    if (cached != null) {
+      try {
+        return const CsvToListConverter(eol: '\n').convert(cached);
+      } catch (_) {}
+    }
+    return null;
+  }
+}

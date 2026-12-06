@@ -4,6 +4,12 @@ import 'package:csv/csv.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+class NseStockSuggestion {
+  final String name;
+  final String symbol;
+  const NseStockSuggestion(this.name, this.symbol);
+}
+
 /// Resolves company names to NSE trading symbols using NSE's published
 /// equity-segment security master. The user must review ambiguous/unmatched
 /// results; this is symbol lookup, not a price feed.
@@ -72,6 +78,37 @@ class NseSymbolLookup {
     return matches.take(8).map((name) =>
         name.split(' ').map((part) => part.isEmpty ? part :
           part[0].toUpperCase() + part.substring(1)).join(' ')).toList();
+  }
+
+  static Future<List<NseStockSuggestion>> suggest(String query) async {
+    final q = _normalise(query);
+    if (q.length < 2) return const [];
+    final found = <String, NseStockSuggestion>{};
+    final rows = await _loadRows();
+    if (rows != null) {
+      for (final row in rows.skip(1)) {
+        if (row.length < 2) continue;
+        final symbol = row[0].toString().trim().toUpperCase();
+        final company = row[1].toString().trim();
+        final normalized = _normalise(company);
+        if (symbol.isEmpty || company.isEmpty) continue;
+        if (normalized.startsWith(q) || (q.length >= 3 && normalized.contains(q)) || symbol.toLowerCase().startsWith(query.trim().toLowerCase())) {
+          found['$symbol|$company'] = NseStockSuggestion(company, symbol);
+        }
+      }
+    }
+    for (final entry in _knownAliases.entries) {
+      if (_normalise(entry.key).startsWith(q) || (q.length >= 3 && _normalise(entry.key).contains(q))) {
+        found['${entry.value}|${entry.key}'] ??= NseStockSuggestion(entry.key, entry.value);
+      }
+    }
+    final list = found.values.toList()
+      ..sort((a, b) {
+        final aa = _normalise(a.name).startsWith(q) ? 0 : 1;
+        final bb = _normalise(b.name).startsWith(q) ? 0 : 1;
+        return aa.compareTo(bb);
+      });
+    return list.take(10).toList();
   }
 
   static String? knownSymbol(String companyName) {

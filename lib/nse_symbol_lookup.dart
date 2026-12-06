@@ -163,7 +163,12 @@ class NseSymbolLookup {
     return candidates.length == 1 ? candidates.first : null;
   }
 
-  static Future<List<List<dynamic>>?> _loadRows() async {
+  static Future<List<List<dynamic>>?>? _rowsFuture;
+
+  static Future<List<List<dynamic>>?> _loadRows() =>
+      _rowsFuture ??= _loadRowsOnce();
+
+  static Future<List<List<dynamic>>?> _loadRowsOnce() async {
     final prefs = await SharedPreferences.getInstance();
     final cached = prefs.getString(_cacheKey);
     final cachedAt = prefs.getInt(_cacheTimeKey) ?? 0;

@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'basket_models.dart';
 import 'basket_optimizer.dart';
+import 'nse_symbol_lookup.dart';
 
 const _navy = Color(0xFF071B49);
 const _blue = Color(0xFF0878FF);
@@ -146,7 +147,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                   controller: symbol,
                   textCapitalization: TextCapitalization.characters,
                   decoration: const InputDecoration(labelText: 'NSE symbol'),
-                  validator: (v) => v == null || v.trim().isEmpty ? 'Enter the trading symbol' : null,
+                  validator: (v) => null,
                 ),
                 TextFormField(
                   controller: weight,
@@ -192,8 +193,20 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     );
 
     if (accepted == true) {
+      var resolvedSymbol = symbol.text.trim().toUpperCase();
+      if (resolvedSymbol.isEmpty) {
+        resolvedSymbol = (await NseSymbolLookup.resolve(name.text.trim()) ?? '').toUpperCase();
+      }
+      if (resolvedSymbol.isEmpty) {
+        if (mounted) setState(() => _error = 'Ticker not found automatically. Please enter the NSE symbol for "${name.text.trim()}" and save again.');
+        symbol.dispose();
+        name.dispose();
+        weight.dispose();
+        price.dispose();
+        return;
+      }
       final line = _DraftLine(
-        symbol: symbol.text.trim().toUpperCase(),
+        symbol: resolvedSymbol,
         name: name.text.trim(),
         weight: double.parse(weight.text),
         price: double.parse(price.text),
@@ -295,9 +308,9 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
 
           final normalized = company.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
           if (!seen.add(normalized)) continue;
-          final symbolGuess = company.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+          final resolvedSymbol = await NseSymbolLookup.resolve(company);
           extracted.add(_DraftLine(
-            symbol: symbolGuess,
+            symbol: resolvedSymbol ?? '',
             name: company,
             weight: weight,
             price: 0,
@@ -317,7 +330,8 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
             ..clear()
             ..addAll(extracted);
           _allocation = null;
-          _notice = 'Read ${extracted.length} stock rows. Target weights are taken from the first percentage in each row. Review company names, NSE symbols and weights; OCR guesses are not verified.';
+          final resolvedCount = extracted.where((line) => line.symbol.isNotEmpty).length;
+          _notice = 'Read ${extracted.length} stock rows; matched ${resolvedCount} NSE tickers automatically. Review every company, ticker and weight. Unmatched tickers need manual entry.';
           _busy = false;
         });
       } finally {

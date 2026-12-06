@@ -12,7 +12,7 @@ void main() {
 
   test('company typeahead suggests and resolves common NSE names', () {
     final suggestions = NseSymbolLookup.suggestLocal('ashok');
-    expect(suggestions, contains('Ashok Leyland Ltd'));
+    expect(suggestions, contains('Ashok Leyland Limited'));
     expect(NseSymbolLookup.knownSymbol('Ashok Leyland Ltd'), 'ASHOKLEY');
     expect(NseSymbolLookup.knownSymbol('Gland Pharma Ltd'), 'GLAND');
   });

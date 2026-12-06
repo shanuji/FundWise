@@ -348,7 +348,9 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
           if (company.length < 3 || !RegExp(r'[A-Za-z]').hasMatch(company)) continue;
           if (ignored.any((label) => company.toLowerCase() == label)) continue;
 
-          if (RegExp(r'^(stocks|segments|industrial machinery|pharmaceuticals|private banks|public banks|biotechnology|trucks|buses|retail|telecom services|ports|fmcg)
+          if (RegExp(r'^(stocks|segments|industrial machinery|pharmaceuticals|private banks|public banks|biotechnology|trucks|buses|retail|telecom services|ports|fmcg)', caseSensitive: false).hasMatch(company)) continue;
+          final normalized = company.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
           if (!seen.add(normalized)) continue;
           final resolvedSymbol = NseSymbolLookup.knownSymbol(company) ?? await NseSymbolLookup.resolve(company);
           extracted.add(_DraftLine(

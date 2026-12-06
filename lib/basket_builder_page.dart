@@ -122,6 +122,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     final old = index == null ? null : _lines[index];
     final symbol = TextEditingController(text: old?.symbol ?? '');
     final name = TextEditingController(text: old?.name ?? '');
+    final nameFocus = FocusNode();
     final weight = TextEditingController(
         text: old == null ? '' : old.weight.toString());
     final price = TextEditingController(
@@ -138,10 +139,47 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextFormField(
-                  controller: name,
-                  decoration: const InputDecoration(labelText: 'Company / stock name'),
-                  validator: (v) => v == null || v.trim().isEmpty ? 'Enter a name' : null,
+                RawAutocomplete<String>(
+                  textEditingController: name,
+                  focusNode: nameFocus,
+                  displayStringForOption: (option) => option,
+                  optionsBuilder: (value) => NseSymbolLookup.suggestLocal(value.text),
+                  onSelected: (selection) {
+                    final known = NseSymbolLookup.knownSymbol(selection);
+                    if (known != null) symbol.text = known;
+                  },
+                  fieldViewBuilder: (context, controller, focusNode, onSubmitted) =>
+                      TextFormField(
+                    controller: controller,
+                    focusNode: focusNode,
+                    decoration: const InputDecoration(
+                      labelText: 'Company / stock name',
+                      hintText: 'Start typing e.g. Ashok',
+                      suffixIcon: Icon(Icons.search_rounded),
+                    ),
+                    validator: (v) => v == null || v.trim().isEmpty ? 'Enter a name' : null,
+                  ),
+                  optionsViewBuilder: (context, onSelected, options) => Align(
+                    alignment: Alignment.topLeft,
+                    child: Material(
+                      elevation: 8,
+                      borderRadius: BorderRadius.circular(14),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 220, maxWidth: 340),
+                        child: ListView(
+                          padding: EdgeInsets.zero,
+                          shrinkWrap: true,
+                          children: options.map((option) => ListTile(
+                            dense: true,
+                            leading: const Icon(Icons.show_chart_rounded, color: _blue),
+                            title: Text(option, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text(NseSymbolLookup.knownSymbol(option) ?? 'Select company'),
+                            onTap: () => onSelected(option),
+                          )).toList(),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
                 TextFormField(
                   controller: symbol,
@@ -221,6 +259,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
         _error = null;
       });
     }
+    nameFocus.dispose();
     symbol.dispose();
     name.dispose();
     weight.dispose();
@@ -255,7 +294,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
           });
 
         final heights = allLines.map((line) => line.boundingBox.height).where((h) => h > 0).toList()..sort();
-        final rowTolerance = heights.isEmpty ? 12.0 : (heights[heights.length ~/ 2] * 0.85).clamp(8.0, 28.0);
+        final rowTolerance = heights.isEmpty ? 18.0 : (heights[heights.length ~/ 2] * 1.55).clamp(10.0, 44.0);
         final rows = <List<TextLine>>[];
         for (final line in allLines) {
           if (rows.isEmpty) {
@@ -288,8 +327,9 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
           final lower = rowText.toLowerCase();
           if (ignored.any(lower.contains)) continue;
 
-          // Take the first percentage: in a rebalance panel the second
-          // percentage is the change (+/-), not the target holding weight.
+          // Use the first numeric weight token. The rebalance view's first
+          // percentage is the current target weight; the signed second value
+          // is only the change. The percent sign may be lost in low-res OCR.
           final match = percentPattern.firstMatch(rowText);
           if (match == null) continue;
           final weight = double.tryParse(match.group(1)!.replaceAll(',', '.'));
@@ -306,6 +346,339 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
           if (company.length < 3 || !RegExp(r'[A-Za-z]').hasMatch(company)) continue;
           if (ignored.any((label) => company.toLowerCase() == label)) continue;
 
+          if (RegExp(r'^(stocks|segments|industrial machinery|pharmaceuticals|private banks|public banks|biotechnology|trucks|buses|retail|telecom services|ports|fmcg)
+          if (!seen.add(normalized)) continue;
+          final resolvedSymbol = NseSymbolLookup.knownSymbol(company) ?? await NseSymbolLookup.resolve(company);
+          extracted.add(_DraftLine(
+            symbol: resolvedSymbol ?? '',
+            name: company,
+            weight: weight,
+            price: 0,
+          ));
+        }
+
+        if (!mounted) return;
+        if (extracted.isEmpty) {
+          setState(() {
+            _notice = 'Could not identify stock rows in this screenshot. Use the main constituent table showing company names and weightage; rebalance change labels are ignored.';
+            _busy = false;
+          });
+          return;
+        }
+        setState(() {
+          _lines
+            ..clear()
+            ..addAll(extracted);
+          _allocation = null;
+          final resolvedCount = extracted.where((line) => line.symbol.isNotEmpty).length;
+          _notice = 'Read ${extracted.length} rows; matched ${resolvedCount} NSE tickers. Review company names and weights, then enter prices. Unmatched tickers need manual review.';
+          _busy = false;
+        });
+      } finally {
+        await recognizer.close();
+      }
+    } catch (e) {
+      if (mounted) setState(() { _error = 'Could not read screenshot: $e'; _busy = false; });
+    }
+  }
+
+  void _calculate() {
+    FocusScope.of(context).unfocus();
+    final budget = double.tryParse(_budgetController.text.trim());
+    if (budget == null || !budget.isFinite || budget <= 0) {
+      setState(() { _error = 'Enter an investment amount greater than zero.'; _allocation = null; });
+      return;
+    }
+    if (_lines.isEmpty) {
+      setState(() { _error = 'Add stocks or import a screenshot first.'; _allocation = null; });
+      return;
+    }
+    final missingTickers = _lines.where((line) => line.symbol.trim().isEmpty).map((line) => line.name).toList();
+    if (missingTickers.isNotEmpty) {
+      setState(() { _error = 'NSE ticker missing for: ${missingTickers.join(', ')}. Edit those stocks before calculating.'; _allocation = null; });
+      return;
+    }
+    final missingPrices = _lines.where((line) => !line.price.isFinite || line.price <= 0).map((line) => line.name).toList();
+    if (missingPrices.isNotEmpty) {
+      setState(() { _error = 'Enter a valid current share price for: ${missingPrices.join(', ')}. No live price feed is connected yet.'; _allocation = null; });
+      return;
+    }
+    final symbols = _lines.map((line) => line.symbol.trim().toUpperCase()).toList();
+    if (symbols.toSet().length != symbols.length) {
+      setState(() { _error = 'Duplicate NSE symbols found. Keep each stock only once.'; _allocation = null; });
+      return;
+    }
+    if ((_weightTotal - 100).abs() > 0.05) {
+      setState(() { _error = 'Target weights currently total ${_weightTotal.toStringAsFixed(2)}%. They must total 100%.'; _allocation = null; });
+      return;
+    }
+    try {
+      final result = _optimizer.calculate(
+        budget: budget,
+        constituents: _lines.map((line) => BasketConstituent(
+          symbol: line.symbol,
+          name: line.name,
+          targetWeight: line.weight,
+        )).toList(),
+        prices: {for (final line in _lines) line.symbol.toUpperCase(): line.price},
+      );
+      setState(() { _allocation = result; _error = null; _notice = null; });
+    } catch (e) {
+      setState(() { _error = e.toString().replaceFirst('Invalid argument(s): ', ''); _allocation = null; });
+    }
+  }
+
+  Future<void> _saveBasket() async {
+    if (_lines.isEmpty || (_weightTotal - 100).abs() > 0.05) {
+      setState(() => _error = 'Add constituents whose target weights total 100% before saving.');
+      return;
+    }
+    if (_lines.any((line) => line.symbol.trim().isEmpty) || _lines.map((line) => line.symbol.trim().toUpperCase()).toSet().length != _lines.length) {
+      setState(() => _error = 'Resolve every NSE ticker and remove duplicates before saving.');
+      return;
+    }
+    final name = _nameController.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = 'Give this basket a name before saving.');
+      return;
+    }
+    final id = DateTime.now().microsecondsSinceEpoch.toString();
+    setState(() {
+      _saved.insert(0, _SavedBasket(
+        id,
+        name,
+        _lines.map((line) => _DraftLine(
+          symbol: line.symbol,
+          name: line.name,
+          weight: line.weight,
+          price: line.price,
+        )).toList(),
+      ));
+    });
+    await _persistSaved();
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Basket saved on this device.')),
+    );
+  }
+
+  void _openSaved(_SavedBasket basket) {
+    setState(() {
+      _nameController.text = basket.name;
+      _lines
+        ..clear()
+        ..addAll(basket.lines.map((line) => _DraftLine(
+          symbol: line.symbol,
+          name: line.name,
+          weight: line.weight,
+          price: line.price,
+        )));
+      _allocation = null;
+      _error = null;
+      _notice = 'Loaded saved basket “${basket.name}”.';
+    });
+  }
+
+  Future<void> _deleteSaved(_SavedBasket basket) async {
+    setState(() => _saved.removeWhere((item) => item.id == basket.id));
+    await _persistSaved();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final allocation = _allocation;
+    return Scaffold(
+      backgroundColor: const Color(0xFFEAF5FF),
+      appBar: AppBar(
+        backgroundColor: Colors.white.withValues(alpha: .78),
+        foregroundColor: _navy,
+        title: const Text('Build your basket', style: TextStyle(fontWeight: FontWeight.w800, color: _navy)),
+        elevation: 0,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(colors: [_navy, Color(0xFF0878B8)]),
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('YOUR PORTFOLIO, YOUR RULES', style: TextStyle(color: Color(0xFFBDEEFF), letterSpacing: 1.1, fontSize: 11, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 8),
+                const Text('Your stocks. Your weights. Your investment.', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _nameController,
+                  style: const TextStyle(color: _navy, fontWeight: FontWeight.w600),
+                  decoration: InputDecoration(
+                    labelText: 'Basket name',
+                    labelStyle: const TextStyle(color: Color(0xFF58738B)),
+                    filled: true,
+                    fillColor: Colors.white.withValues(alpha: .94),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFD5EAF5))),
+                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFF48C8E8), width: 1.5)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Investment amount', style: TextStyle(fontWeight: FontWeight.bold, color: _navy)),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _budgetController,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(prefixText: '₹ ', hintText: 'e.g. 100000'),
+                    onChanged: (_) => setState(() => _allocation = null),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              const Expanded(child: Text('Constituents', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: _navy))),
+              TextButton.icon(onPressed: _busy ? null : _importScreenshot, icon: const Icon(Icons.document_scanner_outlined), label: const Text('Scan image')),
+              IconButton(onPressed: _busy ? null : () => _editLine(), icon: const Icon(Icons.add_circle, color: _blue), tooltip: 'Add stock'),
+            ],
+          ),
+          if (_busy) const LinearProgressIndicator(),
+          if (_notice != null) _message(_notice!, _blue),
+          if (_error != null) _message(_error!, _red),
+          if (_lines.isEmpty)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(22),
+                child: Column(
+                  children: [
+                    const Icon(Icons.add_chart, size: 36, color: _blue),
+                    const SizedBox(height: 8),
+                    const Text('Start with a screenshot or add stocks manually.', textAlign: TextAlign.center),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(onPressed: _importScreenshot, icon: const Icon(Icons.image_search), label: const Text('Import basket screenshot')),
+                  ],
+                ),
+              ),
+            )
+          else ...[
+            Card(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
+                    child: Row(
+                      children: [
+                        const Expanded(child: Text('Stock allocation', style: TextStyle(fontWeight: FontWeight.bold))),
+                        Text('${_weightTotal.toStringAsFixed(2)}%', style: TextStyle(fontWeight: FontWeight.bold, color: (_weightTotal - 100).abs() < 0.05 ? _green : _red)),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  ...List.generate(_lines.length, (index) {
+                    final line = _lines[index];
+                    return ListTile(
+                      title: Text(line.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, color: _navy, fontSize: 14)),
+                      subtitle: Text(line.price > 0 ? '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  ₹${line.price.toStringAsFixed(2)}' : '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  Price needed', style: TextStyle(color: line.price > 0 && line.symbol.isNotEmpty ? const Color(0xFF58738B) : _red, fontSize: 12)),
+                      leading: CircleAvatar(radius: 23, backgroundColor: const Color(0xFFDDF1FB), child: Text('${line.weight.toStringAsFixed(line.weight % 1 == 0 ? 0 : 1)}%', style: const TextStyle(fontSize: 11, color: _blue, fontWeight: FontWeight.bold))),
+                      dense: true,
+                      minVerticalPadding: 8,
+                      trailing: PopupMenuButton<String>(
+                        onSelected: (value) {
+                          if (value == 'edit') _editLine(index);
+                          if (value == 'delete') setState(() { _lines.removeAt(index); _allocation = null; });
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(value: 'edit', child: Text('Edit')),
+                          PopupMenuItem(value: 'delete', child: Text('Remove')),
+                        ],
+                      ),
+                    );
+                  }),
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: OutlinedButton.icon(onPressed: () => _editLine(), icon: const Icon(Icons.add), label: const Text('Add another stock')),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: _calculate,
+              icon: const Icon(Icons.calculate_outlined),
+              label: const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Text('Calculate share quantities')),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(onPressed: _saveBasket, icon: const Icon(Icons.bookmark_add_outlined), label: const Text('Save basket')),
+          ],
+          if (allocation != null) ...[
+            const SizedBox(height: 18),
+            const Text('Your investment plan', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: _navy)),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                      const Text('Invested'),
+                      Text('₹${allocation.deployed.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    ]),
+                    const SizedBox(height: 8),
+                    Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                      const Text('Cash remaining'),
+                      Text('₹${allocation.cashRemaining.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, color: _green)),
+                    ]),
+                    const SizedBox(height: 8),
+                    LinearProgressIndicator(value: allocation.deploymentPercent.clamp(0, 100) / 100, minHeight: 8, borderRadius: BorderRadius.circular(8)),
+                    const SizedBox(height: 14),
+                    const Divider(),
+                    ...allocation.lines.map((line) => ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(line.constituent.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle: Text('${line.quantity} shares × ₹${line.price.toStringAsFixed(2)}  •  target ₹${line.targetValue.toStringAsFixed(0)}'),
+                      trailing: Text('₹${line.allocatedValue.toStringAsFixed(0)}', style: TextStyle(fontWeight: FontWeight.bold, color: line.quantity > 0 ? _green : _red)),
+                    )),
+                  ],
+                ),
+              ),
+            ),
+            const Text('Quantities use whole shares and the prices entered above. Review live prices and brokerage before placing orders.', style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
+          ],
+          if (_saved.isNotEmpty) ...[
+            const SizedBox(height: 22),
+            const Text('Saved baskets', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: _navy)),
+            ..._saved.map((basket) => Card(
+              child: ListTile(
+                leading: const Icon(Icons.bookmark_outline, color: _blue),
+                title: Text(basket.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text('${basket.lines.length} stocks • ${basket.lines.fold<double>(0, (s, l) => s + l.weight).toStringAsFixed(1)}% allocated'),
+                onTap: () => _openSaved(basket),
+                trailing: IconButton(onPressed: () => _deleteSaved(basket), icon: const Icon(Icons.delete_outline)),
+              ),
+            )),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _message(String text, Color color) => Container(
+    margin: const EdgeInsets.only(bottom: 10),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(color: color.withOpacity(.08), borderRadius: BorderRadius.circular(12)),
+    child: Text(text, style: TextStyle(color: color, fontSize: 12)),
+  );
+}
+, caseSensitive: false).hasMatch(company)) continue;
           final normalized = company.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
           if (!seen.add(normalized)) continue;
           final resolvedSymbol = await NseSymbolLookup.resolve(company);

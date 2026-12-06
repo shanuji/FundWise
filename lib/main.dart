@@ -78,7 +78,7 @@ class _BasktIQShellState extends State<BasktIQShell> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      extendBody: true,
+      extendBody: false,
       body: DecoratedBox(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -88,7 +88,7 @@ class _BasktIQShellState extends State<BasktIQShell> {
           ),
         ),
         child: SafeArea(
-          bottom: false,
+          bottom: true,
           child: _tab == 0 ? _Dashboard(onCreate: () => setState(() => _tab = 1)) : const BasketBuilderPage(),
         ),
       ),

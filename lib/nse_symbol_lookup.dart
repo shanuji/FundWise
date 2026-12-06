@@ -60,8 +60,10 @@ class NseSymbolLookup {
   static Future<String?> resolve(String companyName) async {
     final name = companyName.trim();
     if (name.isEmpty) return null;
-    final alias = _knownAliases[_normalise(name)];
-    if (alias != null) return alias;
+    final key = _normalise(name);
+    for (final entry in _knownAliases.entries) {
+      if (_normalise(entry.key) == key) return entry.value;
+    }
 
     final rows = await _loadRows();
     if (rows == null) return null;

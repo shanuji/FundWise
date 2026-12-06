@@ -55,6 +55,33 @@ class NseSymbolLookup {
     'global health': 'MEDANTA',
   };
 
+  /// Local type-ahead suggestions available immediately, even when NSE blocks
+  /// a fresh security-master download on mobile data.
+  static List<String> suggestLocal(String query) {
+    final q = _normalise(query);
+    if (q.length < 2) return const [];
+    final matches = _knownAliases.keys
+        .where((name) => _normalise(name).contains(q))
+        .toSet()
+        .toList()
+      ..sort((a, b) {
+        final aa = _normalise(a).startsWith(q) ? 0 : 1;
+        final bb = _normalise(b).startsWith(q) ? 0 : 1;
+        return aa.compareTo(bb);
+      });
+    return matches.take(8).map((name) =>
+        name.split(' ').map((part) => part.isEmpty ? part :
+          part[0].toUpperCase() + part.substring(1)).join(' ')).toList();
+  }
+
+  static String? knownSymbol(String companyName) {
+    final key = _normalise(companyName);
+    for (final entry in _knownAliases.entries) {
+      if (_normalise(entry.key) == key) return entry.value;
+    }
+    return null;
+  }
+
   static String _normalise(String value) => value
       .toLowerCase()
       .replaceAll('&', ' and ')

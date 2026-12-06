@@ -24,7 +24,16 @@ jobs:
       - name: Generate Android scaffolding
         run: |
           flutter create --platforms android --org com.shanuji .
+          # Keep the Android launcher activity package, Gradle namespace and
+          # installed application ID identical. The checked-in Gradle file
+          # previously retained the old com.example.fundwise identifiers.
+          sed -i 's/namespace "com.example.fundwise"/namespace "com.shanuji.basktiq"/' android/app/build.gradle
+          sed -i 's/applicationId "com.example.fundwise"/applicationId "com.shanuji.basktiq"/' android/app/build.gradle
           sed -i 's/android:label="basktiq"/android:label="BasktIQ"/' android/app/src/main/AndroidManifest.xml
+          echo "Android package configuration:"
+          grep -E 'namespace|applicationId' android/app/build.gradle
+          grep 'android:label' android/app/src/main/AndroidManifest.xml
+          find android/app/src/main -name MainActivity.kt -o -name MainActivity.java
       - name: Install dependencies
         run: flutter pub get
       - name: Run tests

@@ -58,7 +58,7 @@ class NseSymbolLookup {
   static String _normalise(String value) => value
       .toLowerCase()
       .replaceAll('&', ' and ')
-      .replaceAll(RegExp(r'\\b(limited|ltd|private|pvt)\\b'), ' ')
+      .replaceAll(RegExp(r'\b(limited|ltd|private|pvt)\b'), ' ')
       .replaceAll(RegExp(r'[^a-z0-9]'), '');
 
   static Future<String?> resolve(String companyName) async {

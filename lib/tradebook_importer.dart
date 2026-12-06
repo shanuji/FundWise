@@ -197,7 +197,7 @@ class TradebookImport {
       final openQuantity = lots.fold<double>(0, (sum, lot) => sum + lot.quantity);
       final cost = lots.fold<double>(0, (sum, lot) => sum + lot.quantity * lot.price);
       final netQuantity = openQuantity - shortQuantity;
-      final averageCost = openQuantity > 0 ? cost / openQuantity : (shortQuantity > 0 ? shortValue / shortQuantity : 0);
+      final averageCost = openQuantity > 0 ? cost / openQuantity : (shortQuantity > 0 ? shortValue / shortQuantity : 0.0);
       result.add(ImportedPosition(
         symbol: entry.key,
         isin: ordered.first.isin,

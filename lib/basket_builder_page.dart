@@ -233,10 +233,12 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     if (accepted == true) {
       var resolvedSymbol = symbol.text.trim().toUpperCase();
       if (resolvedSymbol.isEmpty) {
-        resolvedSymbol = (await NseSymbolLookup.resolve(name.text.trim()) ?? '').toUpperCase();
+        resolvedSymbol = (NseSymbolLookup.knownSymbol(name.text.trim()) ??
+            await NseSymbolLookup.resolve(name.text.trim()) ?? '').toUpperCase();
       }
       if (resolvedSymbol.isEmpty) {
         if (mounted) setState(() => _error = 'Ticker not found automatically. Please enter the NSE symbol for "${name.text.trim()}" and save again.');
+        nameFocus.dispose();
         symbol.dispose();
         name.dispose();
         weight.dispose();
@@ -312,7 +314,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
 
         final extracted = <_DraftLine>[];
         final seen = <String>{};
-        final percentPattern = RegExp(r'([0-9]{1,3}(?:[.,][0-9]+)?)\s*%');
+        final percentPattern = RegExp(r'([0-9]{1,3}(?:[.,][0-9]+)?)\s*%?');
         const holdingTypes = ['smallcap', 'midcap', 'largecap', 'large cap', 'mid cap', 'small cap'];
         const ignored = [
           'stocks & segments', 'holding type', 'weightage',

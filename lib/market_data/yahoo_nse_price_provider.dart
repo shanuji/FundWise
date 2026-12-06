@@ -44,7 +44,8 @@ class YahooNsePriceProvider {
       if (response.statusCode != 200) return null;
       final decoded = jsonDecode(response.body);
       final chart = decoded is Map ? decoded['chart'] : null;
-      final result = chart is Map && chart['result'] is List ? (chart['result'] as List).firstOrNull : null;
+      final results = chart is Map && chart['result'] is List ? chart['result'] as List : const <dynamic>[];
+      final result = results.isEmpty ? null : results.first;
       if (result is! Map) return null;
       final meta = result['meta'];
       if (meta is! Map) return null;

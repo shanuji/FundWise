@@ -409,9 +409,10 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
             ..addAll(extracted);
           _allocation = null;
           final resolvedCount = extracted.where((line) => line.symbol.isNotEmpty).length;
-          _notice = 'Read ${extracted.length} rows; matched ${resolvedCount} NSE tickers. Review company names and weights, then enter prices. Unmatched tickers need manual review.';
+          _notice = 'Read ${extracted.length} rows; matched ${resolvedCount} NSE tickers. Review company names and weights. Unmatched tickers need manual review.';
           _busy = false;
         });
+        await _refreshPrices();
       } finally {
         await recognizer.close();
       }
@@ -452,8 +453,9 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
           ..addAll(lines);
         _allocation = null;
         _busy = false;
-        _notice = 'Imported ${imported.trades.length} trades across ${imported.positions.length} symbols. Added ${open.length} open holdings to the editable basket. Initial weights are equal placeholders; edit them to your target allocation. Prices still need a quote source.';
+        _notice = 'Imported ${imported.trades.length} trades across ${imported.positions.length} symbols. Added ${open.length} open holdings to the editable basket. Initial weights are equal placeholders; edit them to your target allocation. Fetching latest available quotes…';
       });
+      await _refreshPrices();
     } catch (e) {
       if (mounted) setState(() { _error = 'Tradebook import failed: $e'; _busy = false; });
     }
@@ -477,7 +479,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     }
     final missingPrices = _lines.where((line) => !line.price.isFinite || line.price <= 0).map((line) => line.name).toList();
     if (missingPrices.isNotEmpty) {
-      setState(() { _error = 'Enter a valid current share price for: ${missingPrices.join(', ')}. No live price feed is connected yet.'; _allocation = null; });
+      setState(() { _error = 'Enter a valid current share price for: ${missingPrices.join(', ')}. Tap Refresh prices or enter prices manually.'; _allocation = null; });
       return;
     }
     final symbols = _lines.map((line) => line.symbol.trim().toUpperCase()).toList();
@@ -622,11 +624,15 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
               ),
             ),
           ),
-          Row(
+          const Text('Constituents', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: _navy)),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 4,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const Expanded(child: Text('Constituents', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: _navy))),
               TextButton.icon(onPressed: _busy ? null : _importScreenshot, icon: const Icon(Icons.document_scanner_outlined), label: const Text('Scan image')),
-              TextButton.icon(onPressed: _busy ? null : _refreshPrices, icon: const Icon(Icons.refresh_rounded), label: const Text('Refresh prices')),
+              TextButton.icon(onPressed: _busy || _lines.isEmpty ? null : _refreshPrices, icon: const Icon(Icons.refresh_rounded), label: const Text('Refresh prices')),
               PopupMenuButton<String>(
                 tooltip: 'Import portfolio',
                 onSelected: (value) { if (value == 'tradebook') _importTradebook(); },

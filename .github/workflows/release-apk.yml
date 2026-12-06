@@ -30,7 +30,28 @@ jobs:
           sed -i 's/namespace "com.example.fundwise"/namespace "com.shanuji.basktiq"/' android/app/build.gradle
           sed -i 's/applicationId "com.example.fundwise"/applicationId "com.shanuji.basktiq"/' android/app/build.gradle
           sed -i 's/android:label="basktiq"/android:label="BasktIQ"/' android/app/src/main/AndroidManifest.xml
+          # ML Kit's plugin references optional language recognizers that are
+          # not bundled by the Latin-only dependency. Disable R8 minification
+          # for this personal APK so those optional references do not break
+          # release packaging (debug builds do not run this R8 step).
+          python3 - <<'PY'
+          from pathlib import Path
+          gradle = Path("android/app/build.gradle")
+          source = gradle.read_text()
+          old = """        release {
+                      signingConfig signingConfigs.debug
+                  }"""
+          new = """        release {
+                      signingConfig signingConfigs.debug
+                      minifyEnabled false
+                      shrinkResources false
+                  }"""
+          if old not in source:
+              raise SystemExit("Could not locate release buildTypes block in generated Gradle file")
+          gradle.write_text(source.replace(old, new, 1))
+          PY
           echo "Android package configuration:"
+          grep -A5 -B1 'release {' android/app/build.gradle
           grep -E 'namespace|applicationId' android/app/build.gradle
           grep 'android:label' android/app/src/main/AndroidManifest.xml
           find android/app/src/main -name MainActivity.kt -o -name MainActivity.java

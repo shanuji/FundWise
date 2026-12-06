@@ -9,10 +9,10 @@ import 'basket_models.dart';
 import 'basket_optimizer.dart';
 import 'nse_symbol_lookup.dart';
 
-const _navy = Color(0xFF071B49);
-const _blue = Color(0xFF0878FF);
-const _green = Color(0xFF08B86A);
-const _red = Color(0xFFE34D59);
+const _navy = Color(0xFF0B1B35);
+const _blue = Color(0xFF126A91);
+const _green = Color(0xFF168A68);
+const _red = Color(0xFFCF4354);
 
 class _DraftLine {
   String symbol;
@@ -301,7 +301,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
 
           // The holding-type column can be captured between company and weight.
           for (final type in holdingTypes) {
-            company = company.replaceFirst(RegExp(r'\s+' + RegExp.escape(type) + r'\s*$'), '').trim();
+            company = company.replaceFirst(RegExp(r'\s+' + RegExp.escape(type) + r'\s*$', caseSensitive: false), '').trim();
           }
           if (company.length < 3 || !RegExp(r'[A-Za-z]').hasMatch(company)) continue;
           if (ignored.any((label) => company.toLowerCase() == label)) continue;
@@ -331,7 +331,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
             ..addAll(extracted);
           _allocation = null;
           final resolvedCount = extracted.where((line) => line.symbol.isNotEmpty).length;
-          _notice = 'Read ${extracted.length} stock rows; matched ${resolvedCount} NSE tickers automatically. Review every company, ticker and weight. Unmatched tickers need manual entry.';
+          _notice = 'Read ${extracted.length} rows; matched ${resolvedCount} NSE tickers. Review company names and weights, then enter prices. Unmatched tickers need manual review.';
           _busy = false;
         });
       } finally {
@@ -351,6 +351,21 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     }
     if (_lines.isEmpty) {
       setState(() { _error = 'Add stocks or import a screenshot first.'; _allocation = null; });
+      return;
+    }
+    final missingTickers = _lines.where((line) => line.symbol.trim().isEmpty).map((line) => line.name).toList();
+    if (missingTickers.isNotEmpty) {
+      setState(() { _error = 'NSE ticker missing for: ${missingTickers.join(', ')}. Edit those stocks before calculating.'; _allocation = null; });
+      return;
+    }
+    final missingPrices = _lines.where((line) => !line.price.isFinite || line.price <= 0).map((line) => line.name).toList();
+    if (missingPrices.isNotEmpty) {
+      setState(() { _error = 'Enter a valid current share price for: ${missingPrices.join(', ')}. No live price feed is connected yet.'; _allocation = null; });
+      return;
+    }
+    final symbols = _lines.map((line) => line.symbol.trim().toUpperCase()).toList();
+    if (symbols.toSet().length != symbols.length) {
+      setState(() { _error = 'Duplicate NSE symbols found. Keep each stock only once.'; _allocation = null; });
       return;
     }
     if ((_weightTotal - 100).abs() > 0.05) {
@@ -376,6 +391,10 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   Future<void> _saveBasket() async {
     if (_lines.isEmpty || (_weightTotal - 100).abs() > 0.05) {
       setState(() => _error = 'Add constituents whose target weights total 100% before saving.');
+      return;
+    }
+    if (_lines.any((line) => line.symbol.trim().isEmpty) || _lines.map((line) => line.symbol.trim().toUpperCase()).toSet().length != _lines.length) {
+      setState(() => _error = 'Resolve every NSE ticker and remove duplicates before saving.');
       return;
     }
     final name = _nameController.text.trim();
@@ -428,14 +447,15 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   Widget build(BuildContext context) {
     final allocation = _allocation;
     return Scaffold(
-      backgroundColor: const Color(0xFFF3F7FC),
+      backgroundColor: const Color(0xFFEAF5FF),
       appBar: AppBar(
-        backgroundColor: _navy,
-        foregroundColor: Colors.white,
-        title: const Text('Basket builder', style: TextStyle(fontWeight: FontWeight.bold)),
+        backgroundColor: Colors.white.withValues(alpha: .78),
+        foregroundColor: _navy,
+        title: const Text('Build your basket', style: TextStyle(fontWeight: FontWeight.w800, color: _navy)),
+        elevation: 0,
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
         children: [
           Container(
             padding: const EdgeInsets.all(18),
@@ -446,18 +466,21 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('BUILD YOUR OWN SMALLCASE', style: TextStyle(color: Colors.white70, letterSpacing: 1, fontSize: 11)),
+                const Text('YOUR PORTFOLIO, YOUR RULES', style: TextStyle(color: Color(0xFFBDEEFF), letterSpacing: 1.1, fontSize: 11, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 8),
                 const Text('Your stocks. Your weights. Your investment.', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 14),
                 TextField(
                   controller: _nameController,
-                  style: const TextStyle(color: Colors.white),
+                  style: const TextStyle(color: _navy, fontWeight: FontWeight.w600),
                   decoration: InputDecoration(
                     labelText: 'Basket name',
-                    labelStyle: const TextStyle(color: Colors.white70),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Colors.white38)),
-                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Colors.white)),
+                    labelStyle: const TextStyle(color: Color(0xFF58738B)),
+                    filled: true,
+                    fillColor: Colors.white.withValues(alpha: .94),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFD5EAF5))),
+                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFF48C8E8), width: 1.5)),
                   ),
                 ),
               ],
@@ -524,9 +547,11 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                   ...List.generate(_lines.length, (index) {
                     final line = _lines[index];
                     return ListTile(
-                      title: Text(line.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: Text('${line.symbol}  •  ₹${line.price.toStringAsFixed(2)}'),
-                      leading: CircleAvatar(backgroundColor: _blue.withOpacity(.10), child: Text('${line.weight.toStringAsFixed(line.weight % 1 == 0 ? 0 : 1)}%', style: const TextStyle(fontSize: 11, color: _blue, fontWeight: FontWeight.bold))),
+                      title: Text(line.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, color: _navy, fontSize: 14)),
+                      subtitle: Text(line.price > 0 ? '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  ₹${line.price.toStringAsFixed(2)}' : '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  Price needed', style: TextStyle(color: line.price > 0 && line.symbol.isNotEmpty ? const Color(0xFF58738B) : _red, fontSize: 12)),
+                      leading: CircleAvatar(radius: 23, backgroundColor: const Color(0xFFDDF1FB), child: Text('${line.weight.toStringAsFixed(line.weight % 1 == 0 ? 0 : 1)}%', style: const TextStyle(fontSize: 11, color: _blue, fontWeight: FontWeight.bold))),
+                      dense: true,
+                      minVerticalPadding: 8,
                       trailing: PopupMenuButton<String>(
                         onSelected: (value) {
                           if (value == 'edit') _editLine(index);

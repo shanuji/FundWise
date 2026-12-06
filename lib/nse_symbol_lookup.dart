@@ -111,6 +111,20 @@ class NseSymbolLookup {
     return list.take(10).toList();
   }
 
+  static Future<String?> nameForSymbol(String symbol) async {
+    final target = symbol.trim().toUpperCase();
+    if (target.isEmpty) return null;
+    final rows = await _loadRows();
+    if (rows == null) return null;
+    for (final row in rows.skip(1)) {
+      if (row.length >= 2 && row[0].toString().trim().toUpperCase() == target) {
+        final name = row[1].toString().trim();
+        if (name.isNotEmpty) return name;
+      }
+    }
+    return null;
+  }
+
   static String? knownSymbol(String companyName) {
     final key = _normalise(companyName);
     for (final entry in _knownAliases.entries) {

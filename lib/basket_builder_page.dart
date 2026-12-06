@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'tradebook_importer.dart';
+
 import 'basket_models.dart';
 import 'basket_optimizer.dart';
 import 'nse_symbol_lookup.dart';
@@ -76,6 +78,8 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   final _nameController = TextEditingController(text: 'My new basket');
   final _lines = <_DraftLine>[];
   final _saved = <_SavedBasket>[];
+  List<ImportedPosition> _tradebookPositions = [];
+  int _tradebookTradeCount = 0;
   BasketAllocation? _allocation;
   bool _busy = false;
   String? _error;
@@ -386,6 +390,45 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     }
   }
 
+  Future<void> _importTradebook() async {
+    setState(() { _busy = true; _error = null; _notice = null; });
+    try {
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['xlsx'],
+        withData: true,
+      );
+      if (picked == null) {
+        if (mounted) setState(() => _busy = false);
+        return;
+      }
+      final bytes = picked.files.single.bytes;
+      if (bytes == null) throw const FormatException('Could not read the selected Excel file.');
+      final imported = TradebookImport.parseXlsx(bytes);
+      final open = imported.positions.where((position) => position.netQuantity > 0).toList();
+      if (open.isEmpty) throw const FormatException('No open long holdings were found in this tradebook.');
+      final weight = 100.0 / open.length;
+      final lines = <_DraftLine>[];
+      for (final position in open) {
+        final name = await NseSymbolLookup.nameForSymbol(position.symbol) ?? position.symbol;
+        lines.add(_DraftLine(symbol: position.symbol, name: name, weight: weight, price: 0));
+      }
+      if (!mounted) return;
+      setState(() {
+        _tradebookPositions = imported.positions;
+        _tradebookTradeCount = imported.trades.length;
+        _lines
+          ..clear()
+          ..addAll(lines);
+        _allocation = null;
+        _busy = false;
+        _notice = 'Imported ${imported.trades.length} trades across ${imported.positions.length} symbols. Added ${open.length} open holdings to the editable basket. Initial weights are equal placeholders; edit them to your target allocation. Prices still need a quote source.';
+      });
+    } catch (e) {
+      if (mounted) setState(() { _error = 'Tradebook import failed: $e'; _busy = false; });
+    }
+  }
+
   void _calculate() {
     FocusScope.of(context).unfocus();
     final budget = double.tryParse(_budgetController.text.trim());
@@ -553,12 +596,37 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
             children: [
               const Expanded(child: Text('Constituents', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: _navy))),
               TextButton.icon(onPressed: _busy ? null : _importScreenshot, icon: const Icon(Icons.document_scanner_outlined), label: const Text('Scan image')),
+              PopupMenuButton<String>(
+                tooltip: 'Import portfolio',
+                onSelected: (value) { if (value == 'tradebook') _importTradebook(); },
+                itemBuilder: (_) => const [PopupMenuItem(value: 'tradebook', child: Text('Import Excel tradebook'))],
+                icon: const Icon(Icons.file_upload_outlined, color: _blue),
+              ),
               IconButton(onPressed: _busy ? null : () => _editLine(), icon: const Icon(Icons.add_circle, color: _blue), tooltip: 'Add stock'),
             ],
           ),
           if (_busy) const LinearProgressIndicator(),
           if (_notice != null) _message(_notice!, _blue),
           if (_error != null) _message(_error!, _red),
+          if (_tradebookPositions.isNotEmpty) Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Imported portfolio snapshot', style: TextStyle(fontWeight: FontWeight.w800, color: _navy)),
+                const SizedBox(height: 4),
+                Text('$_tradebookTradeCount executed trades • ${_tradebookPositions.length} symbols • FIFO realised P&L before charges', style: const TextStyle(fontSize: 12, color: Color(0xFF58738B))),
+                const SizedBox(height: 8),
+                ..._tradebookPositions.where((p) => p.netQuantity != 0).map((p) => ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(p.symbol, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text('Net qty ${p.netQuantity.toStringAsFixed(0)} • Avg cost ₹${p.averageCost.toStringAsFixed(2)}'),
+                  trailing: Text('₹${p.realisedPnl.toStringAsFixed(2)}', style: TextStyle(fontWeight: FontWeight.w700, color: p.realisedPnl >= 0 ? _green : _red)),
+                )),
+                const Text('Tradebook does not include charges or current quotes. Unrealised P&L and exact net P&L require a price feed plus broker charges/contract-note data.', style: TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+              ]),
+            ),
+          ),
           if (_lines.isEmpty)
             Card(
               child: Padding(

@@ -216,57 +216,115 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
 
   Future<void> _importScreenshot() async {
     setState(() { _busy = true; _error = null; _notice = null; });
-    final picked = await FilePicker.platform.pickFiles(
-      type: FileType.image,
-      withData: false,
-    );
-    if (picked == null || picked.files.single.path == null) {
-      if (mounted) setState(() => _busy = false);
-      return;
-    }
-
-    final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
     try {
-      final image = InputImage.fromFilePath(picked.files.single.path!);
-      final result = await recognizer.processImage(image);
-      final extracted = <_DraftLine>[];
-      final percentPattern = RegExp(r'^(.+?)\s+([0-9]+(?:[.,][0-9]+)?)\s*%\s*$');
-      for (final block in result.blocks) {
-        for (final line in block.lines) {
-          final match = percentPattern.firstMatch(line.text.trim());
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.image,
+        withData: false,
+      );
+      if (picked == null || picked.files.single.path == null) {
+        if (mounted) setState(() => _busy = false);
+        return;
+      }
+
+      final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
+      try {
+        final image = InputImage.fromFilePath(picked.files.single.path!);
+        final result = await recognizer.processImage(image);
+
+        // ML Kit often separates a table row into independent text lines
+        // (company, holding type and weight). Reassemble lines by their
+        // vertical position before trying to read the weight column.
+        final allLines = <TextLine>[
+          for (final block in result.blocks) ...block.lines,
+        ]..sort((a, b) {
+            final byY = a.boundingBox.center.dy.compareTo(b.boundingBox.center.dy);
+            return byY != 0 ? byY : a.boundingBox.left.compareTo(b.boundingBox.left);
+          });
+
+        final heights = allLines.map((line) => line.boundingBox.height).where((h) => h > 0).toList()..sort();
+        final rowTolerance = heights.isEmpty ? 12.0 : (heights[heights.length ~/ 2] * 0.85).clamp(8.0, 28.0);
+        final rows = <List<TextLine>>[];
+        for (final line in allLines) {
+          if (rows.isEmpty) {
+            rows.add([line]);
+            continue;
+          }
+          final last = rows.last;
+          final rowY = last.map((item) => item.boundingBox.center.dy).reduce((a, b) => a + b) / last.length;
+          if ((line.boundingBox.center.dy - rowY).abs() <= rowTolerance) {
+            last.add(line);
+          } else {
+            rows.add([line]);
+          }
+        }
+
+        final extracted = <_DraftLine>[];
+        final seen = <String>{};
+        final percentPattern = RegExp(r'([0-9]{1,3}(?:[.,][0-9]+)?)\s*%');
+        const holdingTypes = ['smallcap', 'midcap', 'largecap', 'large cap', 'mid cap', 'small cap'];
+        const ignored = [
+          'stocks & segments', 'holding type', 'weightage',
+          'latest rebalance update', 'increase in weight allocation',
+          'decrease in weight allocation', 'constituent-wise rationale',
+          'click here', 'sectorwise composition',
+        ];
+
+        for (final row in rows) {
+          row.sort((a, b) => a.boundingBox.left.compareTo(b.boundingBox.left));
+          final rowText = row.map((line) => line.text.trim()).where((s) => s.isNotEmpty).join(' ');
+          final lower = rowText.toLowerCase();
+          if (ignored.any(lower.contains)) continue;
+
+          // Take the first percentage: in a rebalance panel the second
+          // percentage is the change (+/-), not the target holding weight.
+          final match = percentPattern.firstMatch(rowText);
           if (match == null) continue;
-          final company = match.group(1)!.trim().replaceAll(RegExp(r'^[^A-Za-z0-9]+'), '');
-          final pct = double.tryParse(match.group(2)!.replaceAll(',', '.'));
-          if (company.isEmpty || pct == null || pct <= 0 || pct > 100) continue;
-          final symbolGuess = company
-              .toUpperCase()
-              .replaceAll(RegExp(r'[^A-Z0-9]'), '');
+          final weight = double.tryParse(match.group(1)!.replaceAll(',', '.'));
+          if (weight == null || !weight.isFinite || weight <= 0 || weight > 100) continue;
+
+          var company = rowText.substring(0, match.start).trim();
+          company = company.replaceAll(RegExp(r'^[^A-Za-z0-9]+'), '');
+          company = company.replaceAll(RegExp(r'[^A-Za-z0-9&()., -]+$'), '').trim();
+
+          // The holding-type column can be captured between company and weight.
+          for (final type in holdingTypes) {
+            company = company.replaceFirst(RegExp('\\s+${RegExp.escape(type)}\\s*$', caseSensitive: false), '').trim();
+          }
+          if (company.length < 3 || !RegExp(r'[A-Za-z]').hasMatch(company)) continue;
+          if (ignored.any((label) => company.toLowerCase() == label)) continue;
+
+          final normalized = company.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+          if (!seen.add(normalized)) continue;
+          final symbolGuess = company.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
           extracted.add(_DraftLine(
             symbol: symbolGuess,
             name: company,
-            weight: pct,
+            weight: weight,
             price: 0,
           ));
         }
-      }
-      if (!mounted) return;
-      if (extracted.isEmpty) {
+
+        if (!mounted) return;
+        if (extracted.isEmpty) {
+          setState(() {
+            _notice = 'Could not identify stock rows in this screenshot. Use the main constituent table showing company names and weightage; rebalance change labels are ignored.';
+            _busy = false;
+          });
+          return;
+        }
         setState(() {
-          _notice = 'No clear “company name + percentage” rows found. Add the stocks manually or try a sharper screenshot.';
+          _lines
+            ..clear()
+            ..addAll(extracted);
+          _allocation = null;
+          _notice = 'Read ${extracted.length} stock rows. Target weights are taken from the first percentage in each row. Review company names, NSE symbols and weights; OCR guesses are not verified.';
           _busy = false;
         });
-        return;
+      } finally {
+        await recognizer.close();
       }
-      setState(() {
-        _lines.addAll(extracted);
-        _allocation = null;
-        _notice = 'Found ${extracted.length} rows. Review every company, NSE symbol and percentage; OCR guesses are not verified.';
-        _busy = false;
-      });
     } catch (e) {
       if (mounted) setState(() { _error = 'Could not read screenshot: $e'; _busy = false; });
-    } finally {
-      await recognizer.close();
     }
   }
 

@@ -32,16 +32,23 @@ class YahooNsePriceProvider {
 
   Future<BasketPrice?> _fetchOne(String symbol) async {
     try {
-      final uri = Uri.https('query1.finance.yahoo.com', '/v8/finance/chart/$symbol.NS', {
-        'range': '1d',
-        'interval': '1m',
-        'includePrePost': 'false',
-      });
-      final response = await _client.get(uri, headers: const {
-        'Accept': 'application/json',
-        'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36',
-      }).timeout(timeout);
-      if (response.statusCode != 200) return null;
+      http.Response? response;
+      for (final host in const ['query1.finance.yahoo.com', 'query2.finance.yahoo.com']) {
+        final uri = Uri.https(host, '/v8/finance/chart/$symbol.NS', {
+          'range': '1d',
+          'interval': '1m',
+          'includePrePost': 'false',
+        });
+        final candidate = await _client.get(uri, headers: const {
+          'Accept': 'application/json',
+          'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36',
+        }).timeout(timeout);
+        if (candidate.statusCode == 200) {
+          response = candidate;
+          break;
+        }
+      }
+      if (response == null) return null;
       final decoded = jsonDecode(response.body);
       final chart = decoded is Map ? decoded['chart'] : null;
       final results = chart is Map && chart['result'] is List ? chart['result'] as List : const <dynamic>[];
@@ -62,7 +69,7 @@ class YahooNsePriceProvider {
         price: price,
         fetchedAt: fetchedAt,
         source: 'Yahoo Finance · NSE (unofficial)',
-        isDelayed: marketState != 'REGULAR',
+        isDelayed: null,
       );
     } catch (_) {
       return null;

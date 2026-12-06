@@ -10,6 +10,7 @@ import 'tradebook_importer.dart';
 import 'basket_models.dart';
 import 'basket_optimizer.dart';
 import 'nse_symbol_lookup.dart';
+import 'market_data/yahoo_nse_price_provider.dart';
 
 const _navy = Color(0xFF0B1B35);
 const _blue = Color(0xFF126A91);
@@ -74,6 +75,7 @@ class BasketBuilderPage extends StatefulWidget {
 
 class _BasketBuilderPageState extends State<BasketBuilderPage> {
   final _optimizer = const BasketOptimizer();
+  final _priceProvider = YahooNsePriceProvider();
   final _budgetController = TextEditingController(text: '100000');
   final _nameController = TextEditingController(text: 'My new basket');
   final _lines = <_DraftLine>[];
@@ -93,6 +95,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
 
   @override
   void dispose() {
+    _priceProvider.close();
     _budgetController.dispose();
     _nameController.dispose();
     super.dispose();
@@ -270,6 +273,33 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     name.dispose();
     weight.dispose();
     price.dispose();
+  }
+
+  Future<void> _refreshPrices() async {
+    final symbols = _lines.map((line) => line.symbol).where((s) => s.trim().isNotEmpty).toSet().toList();
+    if (symbols.isEmpty) {
+      setState(() => _error = 'Add or import stocks with NSE tickers before refreshing prices.');
+      return;
+    }
+    setState(() { _busy = true; _error = null; _notice = 'Fetching latest available NSE quotes…'; });
+    try {
+      final quotes = await _priceProvider.fetchQuotes(symbols);
+      if (!mounted) return;
+      setState(() {
+        var updated = 0;
+        for (final line in _lines) {
+          final quote = quotes[line.symbol.toUpperCase()];
+          if (quote != null) { line.price = quote.price; updated++; }
+        }
+        _busy = false;
+        _allocation = null;
+        _notice = updated == 0
+            ? 'No quotes returned. The public no-key source may be unavailable or rate-limited. Prices were not changed.'
+            : 'Updated $updated of ${symbols.length} stocks from Yahoo Finance NSE quotes. Source is unofficial; quote timestamps reflect the provider market timestamp. Verify before trading.';
+      });
+    } catch (e) {
+      if (mounted) setState(() { _busy = false; _error = 'Price refresh failed: $e'; });
+    }
   }
 
   Future<void> _importScreenshot() async {
@@ -596,6 +626,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
             children: [
               const Expanded(child: Text('Constituents', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: _navy))),
               TextButton.icon(onPressed: _busy ? null : _importScreenshot, icon: const Icon(Icons.document_scanner_outlined), label: const Text('Scan image')),
+              TextButton.icon(onPressed: _busy ? null : _refreshPrices, icon: const Icon(Icons.refresh_rounded), label: const Text('Refresh prices')),
               PopupMenuButton<String>(
                 tooltip: 'Import portfolio',
                 onSelected: (value) { if (value == 'tradebook') _importTradebook(); },

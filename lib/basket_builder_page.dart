@@ -83,6 +83,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   final _saved = <_SavedBasket>[];
   List<ImportedPosition> _tradebookPositions = [];
   int _tradebookTradeCount = 0;
+  List<String> _tradebookSkippedDetails = [];
   BasketAllocation? _allocation;
   bool _busy = false;
   String? _error;
@@ -449,6 +450,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       setState(() {
         _tradebookPositions = imported.positions;
         _tradebookTradeCount = imported.trades.length;
+        _tradebookSkippedDetails = imported.skippedRowDetails;
         _lines
           ..clear()
           ..addAll(lines);
@@ -718,6 +720,16 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                   trailing: Text('₹${p.realisedPnl.toStringAsFixed(2)}', style: TextStyle(fontWeight: FontWeight.w700, color: p.realisedPnl >= 0 ? _green : _red)),
                 )),
                 const Text('Tradebook does not include charges or current quotes. Unrealised P&L and exact net P&L require a price feed plus broker charges/contract-note data.', style: TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+                if (_tradebookSkippedDetails.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  const Text('Rows requiring manual review', style: TextStyle(fontWeight: FontWeight.w800, color: _red, fontSize: 12)),
+                  ..._tradebookSkippedDetails.take(8).map((detail) => Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Text(detail, style: const TextStyle(fontSize: 11, color: _red)),
+                  )),
+                  if (_tradebookSkippedDetails.length > 8)
+                    Text('And ${_tradebookSkippedDetails.length - 8} more rows.', style: const TextStyle(fontSize: 11, color: _red)),
+                ],
               ]),
             ),
           ),

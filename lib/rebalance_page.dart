@@ -67,6 +67,9 @@ class _RebalancePageState extends State<RebalancePage> {
       ...targets.map((r) => (r['symbol'] as String).toUpperCase()),
       ...holdings.map((r) => (r['symbol'] as String).toUpperCase()),
     };
+    for (final stale in _prices.keys.where((key) => !symbols.contains(key)).toList()) {
+      _prices.remove(stale)?.dispose();
+    }
     for (final symbol in symbols) {
       _prices.putIfAbsent(symbol, () => TextEditingController());
     }

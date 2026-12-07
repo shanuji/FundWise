@@ -1,19 +1,42 @@
 # BasktIQ
 
-BasktIQ is an Android-first smallcase-style equity basket builder and portfolio tracker.
+BasktIQ is an Android-first, local-first smallcase-style equity basket builder and portfolio tracker.
 
-## Current foundation
-- Existing portfolio ledger, basket holdings, CSV tradebook import/export, performance reporting and tax-estimate screens retained from the EquityBasket rebuild.
-- Target-weight basket builder with manual constituent entry.
-- On-device screenshot text recognition to extract company/percentage rows for user review.
-- Whole-share investment allocation with cash remaining shown separately.
-- Locally saved target baskets.
+## Implemented foundation
 
-## Important data notes
-- Screenshot OCR is a convenience, not verified data. Review every company name, NSE symbol and percentage before calculating.
-- The initial basket builder accepts manually entered share prices. It does not claim live quotes.
-- All user data remains on the device unless the user exports it.
-- Market-data integration is a separate adapter and needs a deployed HTTPS endpoint.
+- Multiple baskets with independently tracked holdings and cost basis.
+- One shared cash wallet, with reservations to prevent proposed plans from spending the same cash twice.
+- Versioned basket target allocations and basket archiving that preserves ledger history.
+- Screenshot OCR for constituent names and weights; extracted values remain editable and require user review.
+- NSE symbol suggestions and whole-share allocation for a user-entered investment amount.
+- Theoretical minimum investment estimate to acquire at least one share of each constituent at the entered prices.
+- Full and buy-only rebalance previews, including visible liquidation rows for holdings removed from the target.
+- Indicative quote refresh through an unofficial Yahoo Finance NSE endpoint. This is not an exchange-licensed or guaranteed real-time feed.
+- XLSX tradebook parsing with multi-worksheet header detection, FIFO snapshot calculations and row-level import diagnostics.
+- Local SQLite ledger for trades, wallet movements, basket holdings and target history.
 
-## Build
-Run `flutter pub get`, `flutter test`, and `flutter build apk --release`.
+## Important accounting and data notes
+
+- A rebalance calculation is a proposal only. BasktIQ does not place broker orders.
+- Holdings are isolated by basket; the same security may be held independently in more than one basket.
+- Cash is shared across baskets. Reservations are deducted from available cash.
+- Ledger holdings currently use aggregate weighted-average cost, not FIFO tax lots. The tradebook snapshot parser calculates FIFO estimates separately.
+- Tradebook imports do not include broker charges unless the source file provides them; do not treat the snapshot P&L as a final tax or contract-note figure.
+- OCR output, ticker matches and prices must be checked before trading.
+- Yahoo Finance quotes are unofficial and may be delayed, unavailable or rate-limited. Verify prices in your broker app.
+- The app does not yet connect to a broker for order placement.
+- User data is stored locally on the device. Keep an independent backup before changing devices or reinstalling.
+
+## Build and test
+
+```sh
+flutter pub get
+dart format --output=none --set-exit-if-changed .
+flutter analyze
+flutter test
+flutter build apk --release
+```
+
+## Downloading a CI build
+
+GitHub Actions builds the release APK on the `basktiq-product-build` branch. Open the successful workflow run, download the `BasktIQ-Release-APK` artifact ZIP, extract it, and install `app-release.apk`.

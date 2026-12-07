@@ -30,6 +30,8 @@ jobs:
         run: flutter create --platforms android .
       - name: Install Dependencies
         run: flutter pub get
+      - name: Format Dart Sources
+        run: dart format .
       - name: Format Check
         run: dart format --output=none --set-exit-if-changed .
       - name: Analyze

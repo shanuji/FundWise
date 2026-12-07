@@ -1,31 +1,40 @@
 # BasktIQ rebuild status
 
 ## Project
-BasktIQ is the Android-first smallcase basket builder and portfolio manager being developed from the existing Flutter equity-basket application.
+BasktIQ is the Android-first Indian equity basket builder and portfolio manager built from the existing Flutter equity-basket application.
 
-## Working branch
-Development branch: `basktiq-v1`
-Base: `equitybasket-rebuild`
-The original `main` branch remains untouched.
+## Branches
+- Feature branch: `basktiq-product-build`
+- Parent development branch: `basktiq-v1`
+- Original `main` remains untouched.
 
-## Preserved functionality
-The existing equity-basket app's manual transaction ledger, per-basket transaction records, holdings calculations, CSV import/export, performance reports, and tax-estimate screens are retained as the foundation.
+## Product baseline
+The implementation contract is `docs/BASKTIQ_PRODUCT_SPEC.md`.
+Default product decisions: shared physical holdings with virtual basket allocations, one shared cash pool, manual trade execution, and local-first storage.
 
-## First implementation slice
-- BasktIQ app title and Android launcher label.
-- Typed basket constituent, price, allocation-line, and allocation result models.
-- Whole-share basket allocation engine with a cash bucket in the optimisation objective.
-- Theoretical one-share-per-constituent minimum investment calculation.
-- Unit tests for budget safety, minimum capital calculation, and missing prices.
-- Provider interface and adapter for the community Indian Stock Market API.
+## Existing foundation (preserved)
+- Existing manual transaction ledger, per-basket transaction records, holdings calculations, CSV import/export, performance reports and tax-estimate screens remain in the repository.
+- Basket target creation, screenshot OCR review, NSE name lookup, saved target baskets, whole-share allocation preview and theoretical one-share-per-constituent minimum are present in the current prototype.
+- Tradebook parsing and FIFO-oriented position reconstruction exist as an initial import foundation.
 
-## Market-data integration status
-The community API adapter expects a deployed HTTPS base URL. A GitHub repository containing API source code is not itself a hosted quote endpoint. The adapter records source and timestamps and does not assert that upstream Yahoo Finance data is exchange-authorised or guaranteed real-time.
+## This product-build increment
+- Added the product/functional specification and phased release gates.
+- Added a custom Arctic Glass BasktIQ Android launcher icon (adaptive and legacy resources).
+- Retained the existing app identity and original development branch history.
 
-## Next milestones
-1. Wire basket creation, screenshot review, and allocation preview into the Flutter UI.
-2. Add OCR-assisted constituent import with explicit user review.
-3. Persist basket versions and target weights independently of the transaction ledger.
-4. Add Invest More and buy/sell rebalance proposal screens.
-5. Configure a deployed market-data endpoint and test quote coverage/freshness.
-6. Run Flutter tests and Android release build in GitHub Actions.
+## Known gaps (do not describe as production-ready)
+- The current saved basket flow is not yet a durable portfolio ledger with physical holdings, virtual allocations and shared cash.
+- OCR extraction is a candidate parser; every row requires review and real screenshots need device QA.
+- The tradebook parser is not yet a full contract-note import/reconciliation workflow with idempotency and exception resolution.
+- Rebalance output is currently an allocation calculation, not a full holdings-aware buy/sell execution workflow.
+- Quote adapter uses an unofficial public source in the current UI; it must not be represented as guaranteed live or exchange-authorised. Provider terms, coverage, timestamps and rate limits require verification.
+- Backup/restore, data-preserving migration tests, corporate actions, actual-fill reconciliation and release-device QA remain required.
+
+## Next implementation milestones
+1. Durable local database and data-preserving migrations.
+2. Multiple basket target versions and OCR review workflow.
+3. Physical holdings ledger plus virtual basket allocation and shared cash invariants.
+4. Holdings-aware full rebalance, buy-only and manual proposals.
+5. Zerodha tradebook/contract-note preview, duplicate detection and reconciliation.
+6. Quote provider verification, timestamp/status UI and safe stale-price handling.
+7. Backup/restore, performance analytics, corporate actions and device QA.

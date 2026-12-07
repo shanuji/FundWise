@@ -6,15 +6,15 @@ Visual identity: Arctic Glass
 
 ## 1. Product decisions
 Unless changed by the owner, the first release uses:
-- Shared physical portfolio with virtual basket allocations. A demat holding is recorded once; basket allocations are virtual slices and can never exceed physical quantity.
+- Independent holdings per basket. Each basket maintains its own quantities and cost basis; the same security may be held independently in multiple baskets. Selling from one basket cannot consume another basket's shares. The shared wallet remains a single cash pool.
 - One shared cash pool. Cash is counted once; basket-level cash attribution is informational.
 - Manual execution only. BasktIQ prepares and records trade plans; it does not place broker orders in the initial release.
 - Local-first storage. Core features do not require an account or cloud connection.
 
 ## 2. Core navigation
 Overview — portfolio value, invested value, cash, P&L, basket summaries, quote freshness and attention items.
-Baskets — separate named baskets, target constituents, weights, virtual allocations, drift and minimum investment.
-Portfolio — actual holdings, unallocated shares, shared cash and transaction history.
+Baskets — separate named baskets, target constituents, weights, holdings, drift and minimum investment.
+Portfolio — consolidated view of all basket holdings, shared cash and transaction history.
 Rebalance — calculate, review, approve and record actual fills.
 Activity — imports, reconciliation exceptions, corporate actions and audit history.
 Settings — theme, quote source, backup/restore, import preferences and privacy.
@@ -28,7 +28,7 @@ Settings — theme, quote source, backup/restore, import preferences and privacy
 - Keep target versions and effective dates. Editing targets must not rewrite historical transactions.
 - Archiving a basket must preserve its history.
 
-## 4. Shared holdings and virtual allocations
+## 4. Independent basket holdings and shared cash
 - Physical holdings are maintained once by security/ISIN and exchange.
 - Each basket may hold a virtual allocation; unallocated quantity is explicit.
 - Sum of virtual allocations across baskets must never exceed physical quantity.
@@ -40,7 +40,7 @@ Settings — theme, quote source, backup/restore, import preferences and privacy
 ## 5. Rebalancing
 Modes: Full rebalance (buys and sells), Buy-only (cash/new contribution), and Manual (user-edited quantities).
 Inputs distinguish new money, existing shared cash, intended basket value and optional cash reserve.
-Preview each security's current physical and basket quantity, target weight/value, quote and timestamp, buy/sell/hold quantity, estimated value, post-trade weight, deviation and warnings.
+Preview each security's current basket quantity, target weight/value, quote and timestamp, buy/sell/hold quantity, estimated value, post-trade weight, deviation and warnings.
 - Whole shares only for cash equities.
 - Never exceed available cash plus explicitly included new money and estimated sell proceeds.
 - Show estimated transaction costs separately and label them estimates.

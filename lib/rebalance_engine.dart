@@ -118,22 +118,23 @@ class RebalanceEngine {
     var cash = cashAvailable;
     var buyValue = 0.0;
 
-    double errorFor(String symbol, int quantity, double remainingCash) {
-      final delta = quantity * priceBySymbol[symbol]! - targetValues[symbol]!;
-      final normalized = delta / targetPortfolioValue;
-      final normalizedCash = remainingCash / targetPortfolioValue;
-      return normalized * normalized + normalizedCash * normalizedCash;
+    double objective({String? incrementSymbol, double? remainingCash}) {
+      final cashValue = remainingCash ?? cash;
+      final normalizedCash = cashValue / targetPortfolioValue;
+      var error = normalizedCash * normalizedCash;
+      for (final item in targets) {
+        final symbol = item.symbol.toUpperCase();
+        final quantity = quantities[symbol]! +
+            (symbol == incrementSymbol ? 1 : 0);
+        final delta =
+            quantity * priceBySymbol[symbol]! - targetValues[symbol]!;
+        final normalized = delta / targetPortfolioValue;
+        error += normalized * normalized;
+      }
+      return error;
     }
 
-    var currentError = cash / targetPortfolioValue;
-    currentError *= currentError;
-    for (final item in targets) {
-      final symbol = item.symbol.toUpperCase();
-      final delta = quantities[symbol]! * priceBySymbol[symbol]! - targetValues[symbol]!;
-      final normalized = delta / targetPortfolioValue;
-      currentError += normalized * normalized;
-    }
-
+    var currentError = objective();
     var iterations = 0;
     while (iterations < 100000) {
       String? bestSymbol;
@@ -142,7 +143,10 @@ class RebalanceEngine {
         final symbol = item.symbol.toUpperCase();
         final price = priceBySymbol[symbol]!;
         if (price > cash + 0.000001) continue;
-        final candidate = errorFor(symbol, quantities[symbol]! + 1, cash - price);
+        final candidate = objective(
+          incrementSymbol: symbol,
+          remainingCash: cash - price,
+        );
         if (candidate < bestError - 1e-12) {
           bestError = candidate;
           bestSymbol = symbol;

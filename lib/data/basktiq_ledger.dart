@@ -394,6 +394,8 @@ class BasktIqLedger {
       if (duplicate.isNotEmpty) return;
       await _requireBasket(txn, basketId);
       await _requireSecurity(txn, symbol, exchange);
+      final executedCost = quantity * price + charges;
+      await _assertCashAvailable(txn, executedCost, planId: planId);
       final key = [symbol.toUpperCase(), exchange.toUpperCase()];
       final allocation = await _allocation(txn, basketId, key);
       final nextQty = allocation.quantity + quantity;
@@ -438,7 +440,6 @@ class BasktIqLedger {
         }
         final remaining =
             (reservation.first['remaining_amount'] as num).toDouble();
-        final executedCost = quantity * price + charges;
         if (executedCost > remaining + 0.000001) {
           throw StateError('Buy fill exceeds the plan cash reservation.');
         }
@@ -452,7 +453,7 @@ class BasktIqLedger {
     });
   }
 
-  /// Records an executed SELL against one basket's own virtual allocation.
+  /// Records an executed SELL against one basket's independent holdings.
   Future<void> recordSell({
     required String transactionId,
     required String sourceTradeId,
@@ -753,6 +754,43 @@ class BasktIqLedger {
       'SELECT COALESCE(SUM(amount), 0) AS balance FROM wallet_entries',
     );
     return (rows.first['balance'] as num).toDouble();
+  }
+
+  Future<void> _assertCashAvailable(
+    Transaction txn,
+    double amount, {
+    String? planId,
+  }) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    final walletRows = await txn.rawQuery(
+      'SELECT COALESCE(SUM(amount), 0) AS balance FROM wallet_entries',
+    );
+    final balance = (walletRows.first['balance'] as num).toDouble();
+    final reservedRows = await txn.rawQuery(
+      '''SELECT COALESCE(SUM(cr.remaining_amount), 0) AS reserved
+         FROM cash_reservations cr
+         JOIN rebalance_plans rp ON rp.id = cr.plan_id
+         WHERE rp.status IN ('PROPOSED','APPROVED','PARTIAL')
+           AND (rp.expires_at IS NULL OR rp.expires_at > ?)''',
+      [now],
+    );
+    final totalReserved = (reservedRows.first['reserved'] as num).toDouble();
+    if (planId == null) {
+      if (amount > balance - totalReserved + 0.000001) {
+        throw StateError('Buy exceeds unreserved shared wallet cash.');
+      }
+      return;
+    }
+    final ownRows = await txn.query('cash_reservations',
+        where: 'plan_id = ?', whereArgs: [planId]);
+    if (ownRows.isEmpty) throw StateError('Unknown cash reservation: $planId');
+    final ownRemaining =
+        (ownRows.first['remaining_amount'] as num).toDouble();
+    final otherReservations = totalReserved - ownRemaining;
+    if (amount > ownRemaining + 0.000001 ||
+        amount > balance - otherReservations + 0.000001) {
+      throw StateError('Buy exceeds available cash for this reservation.');
+    }
   }
 
   Future<void> _requireBasket(Transaction txn, String basketId) async {

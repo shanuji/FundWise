@@ -78,20 +78,33 @@ class RebalanceEngine {
     final quantities = <String, int>{};
     final priceBySymbol = <String, double>{};
     final targetBySymbol = <String, BasketConstituent>{};
+
+    // Include every current holding, even if it has since been removed from
+    // the target. Full rebalance can sell it; buy-only keeps it visible as drift.
+    for (final entry in currentQuantities.entries) {
+      final symbol = entry.key.trim().toUpperCase();
+      final price = prices[symbol];
+      if (symbol.isEmpty || entry.value < 0 ||
+          price == null || !price.isFinite || price <= 0) {
+        throw ArgumentError('Invalid price or holding for $symbol.');
+      }
+      quantities[symbol] = entry.value;
+      priceBySymbol[symbol] = price;
+      holdingsValue += entry.value * price;
+    }
+
     for (final item in targets) {
       final symbol = item.symbol.trim().toUpperCase();
       final price = prices[symbol];
-      final quantity = currentQuantities[symbol] ?? 0;
       if (symbol.isEmpty || !seen.add(symbol)) {
         throw ArgumentError('Target symbols must be unique and non-empty.');
       }
-      if (price == null || !price.isFinite || price <= 0 || quantity < 0) {
-        throw ArgumentError('Invalid price or holding for $symbol.');
+      if (price == null || !price.isFinite || price <= 0) {
+        throw ArgumentError('A valid price is required for $symbol.');
       }
-      quantities[symbol] = quantity;
+      quantities.putIfAbsent(symbol, () => 0);
       priceBySymbol[symbol] = price;
       targetBySymbol[symbol] = item;
-      holdingsValue += quantity * price;
     }
 
     final targetPortfolioValue = holdingsValue + additionalCash;
@@ -104,13 +117,16 @@ class RebalanceEngine {
     var sellProceeds = 0.0;
     final sellQuantities = <String, int>{};
     if (mode == RebalanceMode.full) {
-      for (final item in targets) {
-        final symbol = item.symbol.toUpperCase();
-        final targetQty = (targetValues[symbol]! / priceBySymbol[symbol]!).floor();
-        final sellQty = (quantities[symbol]! - targetQty).clamp(0, quantities[symbol]!);
-        sellQuantities[symbol] = sellQty;
-        quantities[symbol] = quantities[symbol]! - sellQty;
-        sellProceeds += sellQty * priceBySymbol[symbol]!;
+      for (final entry in quantities.entries.toList()) {
+        final symbol = entry.key;
+        final targetValue = targetValues[symbol] ?? 0;
+        final targetQty = (targetValue / priceBySymbol[symbol]!).floor();
+        final sellQty = (entry.value - targetQty).clamp(0, entry.value);
+        if (sellQty > 0) {
+          sellQuantities[symbol] = sellQty;
+          quantities[symbol] = entry.value - sellQty;
+          sellProceeds += sellQty * priceBySymbol[symbol]!;
+        }
       }
     }
 
@@ -122,12 +138,12 @@ class RebalanceEngine {
       final cashValue = remainingCash ?? cash;
       final normalizedCash = cashValue / targetPortfolioValue;
       var error = normalizedCash * normalizedCash;
-      for (final item in targets) {
-        final symbol = item.symbol.toUpperCase();
-        final quantity = quantities[symbol]! +
+      for (final entry in quantities.entries) {
+        final symbol = entry.key;
+        final quantity = entry.value +
             (symbol == incrementSymbol ? 1 : 0);
         final delta =
-            quantity * priceBySymbol[symbol]! - targetValues[symbol]!;
+            quantity * priceBySymbol[symbol]! - (targetValues[symbol] ?? 0);
         final normalized = delta / targetPortfolioValue;
         error += normalized * normalized;
       }

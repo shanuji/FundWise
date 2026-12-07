@@ -715,6 +715,38 @@ class BasktIqLedger {
     return (rows.first['available'] as num).toDouble();
   }
 
+  Future<List<Map<String, Object?>>> listBaskets() async {
+    final db = await database;
+    return db.rawQuery(
+      '''SELECT b.id, b.name, b.created_at, b.archived_at,
+                COUNT(t.symbol) AS constituent_count,
+                COALESCE(SUM(t.target_weight), 0) AS target_weight_total
+         FROM baskets b
+         LEFT JOIN basket_targets t
+           ON t.basket_id = b.id
+          AND t.target_version = (
+            SELECT MAX(target_version) FROM basket_targets
+            WHERE basket_id = b.id
+          )
+         WHERE b.archived_at IS NULL
+         GROUP BY b.id, b.name, b.created_at, b.archived_at
+         ORDER BY b.created_at DESC''',
+    );
+  }
+
+  Future<List<Map<String, Object?>>> basketHoldings(String basketId) async {
+    final db = await database;
+    return db.rawQuery(
+      '''SELECT h.symbol, h.exchange, h.quantity, h.average_cost,
+                h.excluded_from_target, s.company_name
+         FROM basket_holdings h
+         JOIN securities s ON s.symbol = h.symbol AND s.exchange = h.exchange
+         WHERE h.basket_id = ? AND h.quantity > 0
+         ORDER BY s.company_name''',
+      [basketId],
+    );
+  }
+
   Future<double> sharedWalletBalance() async {
     final db = await database;
     final rows = await db.rawQuery(

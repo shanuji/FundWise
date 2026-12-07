@@ -1,0 +1,214 @@
+import 'package:flutter/material.dart';
+
+import 'basket_models.dart';
+import 'data/basktiq_ledger.dart';
+import 'rebalance_engine.dart';
+
+const _navy = Color(0xFF0B1B35);
+const _blue = Color(0xFF126A91);
+const _green = Color(0xFF168A68);
+const _red = Color(0xFFCF4354);
+
+class RebalancePage extends StatefulWidget {
+  const RebalancePage({super.key});
+
+  @override
+  State<RebalancePage> createState() => _RebalancePageState();
+}
+
+class _RebalancePageState extends State<RebalancePage> {
+  final _ledger = BasktIqLedger.instance;
+  final _engine = const RebalanceEngine();
+  final _cash = TextEditingController(text: '0');
+  final Map<String, TextEditingController> _prices = {};
+  List<Map<String, Object?>> _baskets = [];
+  List<Map<String, Object?>> _targets = [];
+  List<Map<String, Object?>> _holdings = [];
+  String? _basketId;
+  RebalanceMode _mode = RebalanceMode.full;
+  RebalancePlan? _plan;
+  bool _loading = true;
+  String? _error;
+  String? _note;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _cash.dispose();
+    for (final c in _prices.values) { c.dispose(); }
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      final baskets = await _ledger.listBaskets();
+      if (!mounted) return;
+      setState(() {
+        _baskets = baskets;
+        _basketId ??= baskets.isEmpty ? null : baskets.first['id'] as String;
+      });
+      if (_basketId != null) await _loadBasket(_basketId!);
+      if (mounted) setState(() => _loading = false);
+    } catch (e) {
+      if (mounted) setState(() { _loading = false; _error = e.toString(); });
+    }
+  }
+
+  Future<void> _loadBasket(String id) async {
+    final targets = await _ledger.basketTargets(id);
+    final holdings = await _ledger.basketHoldings(id);
+    final symbols = <String>{
+      ...targets.map((r) => (r['symbol'] as String).toUpperCase()),
+      ...holdings.map((r) => (r['symbol'] as String).toUpperCase()),
+    };
+    for (final symbol in symbols) {
+      _prices.putIfAbsent(symbol, () => TextEditingController());
+    }
+    if (!mounted) return;
+    setState(() {
+      _targets = targets;
+      _holdings = holdings;
+      _plan = null;
+      _error = null;
+      _note = 'Enter a verified price for every target and existing holding. Prices are not assumed live.';
+    });
+  }
+
+  void _calculate() {
+    try {
+      final targetLines = _targets.map((row) => BasketConstituent(
+        symbol: row['symbol'] as String,
+        name: row['company_name'] as String,
+        targetWeight: (row['target_weight'] as num).toDouble(),
+      )).toList();
+      final quantities = <String, int>{};
+      for (final row in _holdings) {
+        quantities[(row['symbol'] as String).toUpperCase()] = (row['quantity'] as num).toInt();
+      }
+      final symbols = <String>{
+        ...targetLines.map((e) => e.symbol.toUpperCase()),
+        ...quantities.keys,
+      };
+      final prices = <String, double>{};
+      for (final symbol in symbols) {
+        final value = double.tryParse(_prices[symbol]?.text.trim() ?? '');
+        if (value == null || !value.isFinite || value <= 0) {
+          throw StateError('Enter a valid price for $symbol.');
+        }
+        prices[symbol] = value;
+      }
+      final cash = double.tryParse(_cash.text.trim());
+      if (cash == null || !cash.isFinite || cash < 0) {
+        throw StateError('Enter valid additional cash.');
+      }
+      final plan = _engine.calculate(
+        targets: targetLines,
+        currentQuantities: quantities,
+        prices: prices,
+        additionalCash: cash,
+        mode: _mode,
+      );
+      setState(() { _plan = plan; _error = null; _note = 'Proposal only. No orders have been placed and holdings have not changed.'; });
+    } catch (e) {
+      setState(() { _plan = null; _error = e.toString(); });
+    }
+  }
+
+  String _rupees(double v) => '₹${v.toStringAsFixed(2)}';
+
+  @override
+  Widget build(BuildContext context) {
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(18, 20, 18, 32),
+        children: [
+          const Text('Rebalance', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: _navy)),
+          const SizedBox(height: 4),
+          const Text('Preview buys and sells before you place any orders', style: TextStyle(color: Color(0xFF58738B))),
+          const SizedBox(height: 18),
+          if (_loading) const Center(child: CircularProgressIndicator()),
+          if (!_loading && _baskets.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(18), child: Text('Create and save a basket first.'))),
+          if (_baskets.isNotEmpty) ...[
+            DropdownButtonFormField<String>(
+              value: _basketId,
+              decoration: const InputDecoration(labelText: 'Basket'),
+              items: _baskets.map((b) => DropdownMenuItem(value: b['id'] as String, child: Text(b['name'] as String))).toList(),
+              onChanged: (id) async { if (id == null) return; setState(() => _basketId = id); await _loadBasket(id); },
+            ),
+            const SizedBox(height: 12),
+            SegmentedButton<RebalanceMode>(
+              segments: const [
+                ButtonSegment(value: RebalanceMode.full, label: Text('Full rebalance'), icon: Icon(Icons.sync_alt_rounded)),
+                ButtonSegment(value: RebalanceMode.buyOnly, label: Text('Buy only'), icon: Icon(Icons.add_shopping_cart_rounded)),
+              ],
+              selected: {_mode},
+              onSelectionChanged: (v) => setState(() { _mode = v.first; _plan = null; }),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _cash,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Additional cash (₹)', helperText: 'This is cash allocated to this proposal, not an automatic wallet withdrawal.'),
+              onChanged: (_) => setState(() => _plan = null),
+            ),
+            const SizedBox(height: 16),
+            const Text('Prices for calculation', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _navy)),
+            const SizedBox(height: 4),
+            const Text('Enter or verify each price. Existing holdings outside the current target also need a price for full liquidation.', style: TextStyle(fontSize: 12, color: Color(0xFF58738B))),
+            const SizedBox(height: 8),
+            ..._prices.entries.map((entry) => Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: TextField(
+                controller: entry.value,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(labelText: '${entry.key} price (₹)', prefixIcon: const Icon(Icons.currency_rupee_rounded)),
+                onChanged: (_) => setState(() => _plan = null),
+              ),
+            )),
+            const SizedBox(height: 8),
+            FilledButton.icon(onPressed: _targets.isEmpty ? null : _calculate, icon: const Icon(Icons.calculate_rounded), label: const Text('Calculate proposal')),
+          ],
+          if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_error!, style: const TextStyle(color: _red))),
+          if (_note != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_note!, style: const TextStyle(color: Color(0xFF58738B), fontSize: 12))),
+          if (_plan != null) ...[
+            const SizedBox(height: 18),
+            Card(child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('PROPOSED RESULT', style: TextStyle(fontSize: 11, letterSpacing: 1.2, fontWeight: FontWeight.w800, color: _blue)),
+                const SizedBox(height: 10),
+                _metric('Starting holdings', _rupees(_plan!.startingHoldingsValue)),
+                _metric('Sell proceeds', _rupees(_plan!.sellProceeds)),
+                _metric('Proposed buys', _rupees(_plan!.buyValue)),
+                _metric('Cash remaining', _rupees(_plan!.cashRemaining)),
+                const Divider(height: 22),
+                ..._plan!.lines.map((line) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(line.constituent.name, style: const TextStyle(fontWeight: FontWeight.w800)),
+                  subtitle: Text('${line.constituent.symbol} • Target ${line.constituent.targetWeight.toStringAsFixed(2)}% • Projected ${line.projectedQuantity} shares'),
+                  trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    Text(line.proposedBuy > 0 ? '+${line.proposedBuy} BUY' : line.proposedSell > 0 ? '-${line.proposedSell} SELL' : 'HOLD', style: TextStyle(fontWeight: FontWeight.w900, color: line.proposedBuy > 0 ? _green : line.proposedSell > 0 ? _red : _navy)),
+                    Text(_rupees(line.projectedValue), style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+                  ]),
+                )),
+              ]),
+            )),
+            const Padding(padding: EdgeInsets.only(top: 10), child: Text('This is a calculation preview only. Confirm quotes, charges, liquidity and order quantities in your broker app before trading.', style: TextStyle(fontSize: 11, color: Color(0xFF58738B), height: 1.4))),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _metric(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(children: [Expanded(child: Text(label, style: const TextStyle(color: Color(0xFF58738B)))), Text(value, style: const TextStyle(fontWeight: FontWeight.w800, color: _navy))]),
+  );
+}

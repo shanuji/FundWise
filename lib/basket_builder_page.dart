@@ -538,20 +538,14 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
 
     try {
       final ledger = BasktIqLedger.instance;
-      await ledger.createBasket(id: id, name: name, targetsAreValid: true);
-      for (final line in _lines) {
-        await ledger.upsertSecurity(
-          symbol: line.symbol,
-          exchange: 'NSE',
-          companyName: line.name,
-        );
-      }
-      await ledger.saveBasketTargets(
-        basketId: id,
+      await ledger.createBasketWithTargets(
+        id: id,
+        name: name,
         effectiveAt: DateTime.now(),
         targets: _lines.map((line) => <String, Object?>{
           'symbol': line.symbol,
           'exchange': 'NSE',
+          'company_name': line.name,
           'target_weight': line.weight,
         }).toList(),
       );

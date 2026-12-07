@@ -195,6 +195,29 @@ class RebalanceEngine {
       );
     }).toList();
 
+    // Keep removed constituents visible in the proposal. In full mode these
+    // appear as explicit liquidation rows; in buy-only mode they remain as
+    // off-target holdings rather than disappearing from the preview.
+    for (final entry in currentQuantities.entries) {
+      final symbol = entry.key.trim().toUpperCase();
+      if (seen.contains(symbol)) continue;
+      final sell = sellQuantities[symbol] ?? 0;
+      final projected = quantities[symbol]!;
+      lines.add(RebalanceLine(
+        constituent: BasketConstituent(
+          symbol: symbol,
+          name: symbol,
+          targetWeight: 0,
+        ),
+        currentQuantity: entry.value,
+        targetValue: 0,
+        proposedBuy: 0,
+        proposedSell: sell,
+        projectedQuantity: projected,
+        projectedValue: projected * priceBySymbol[symbol]!,
+      ));
+    }
+
     return RebalancePlan(
       mode: mode,
       startingHoldingsValue: holdingsValue,

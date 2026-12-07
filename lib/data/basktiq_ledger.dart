@@ -781,11 +781,20 @@ class BasktIqLedger {
       }
       return;
     }
-    final ownRows = await txn.query('cash_reservations',
-        where: 'plan_id = ?', whereArgs: [planId]);
+    final ownRows = await txn.rawQuery(
+      '''SELECT cr.remaining_amount, rp.status, rp.expires_at
+         FROM cash_reservations cr
+         JOIN rebalance_plans rp ON rp.id = cr.plan_id
+         WHERE cr.plan_id = ?''',
+      [planId],
+    );
     if (ownRows.isEmpty) throw StateError('Unknown cash reservation: $planId');
-    final ownRemaining =
-        (ownRows.first['remaining_amount'] as num).toDouble();
+    final own = ownRows.first;
+    final expiry = own['expires_at'] as String?;
+    final active = ['PROPOSED', 'APPROVED', 'PARTIAL'].contains(own['status']) &&
+        (expiry == null || expiry.compareTo(now) > 0);
+    if (!active) throw StateError('Cash reservation is no longer active.');
+    final ownRemaining = (own['remaining_amount'] as num).toDouble();
     final otherReservations = totalReserved - ownRemaining;
     if (amount > ownRemaining + 0.000001 ||
         amount > balance - otherReservations + 0.000001) {

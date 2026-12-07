@@ -80,7 +80,7 @@ class TradebookImport {
     int? headerIndex;
 
     String canonicalHeader(String raw) {
-      final key = raw.toLowerCase().trim().replaceAll(RegExp(r'[_\\s]+'), ' ');
+      final key = raw.toLowerCase().trim().replaceAll(RegExp(r'[_\s]+'), ' ');
       const aliases = <String, String>{
         'symbol': 'symbol',
         'trading symbol': 'symbol',
@@ -147,7 +147,7 @@ class TradebookImport {
       final text = raw.trim();
       final iso = DateTime.tryParse(text);
       if (iso != null) return iso;
-      final match = RegExp(r'^(\\d{1,2})[-/](\\d{1,2})[-/](\\d{4})$').firstMatch(text);
+      final match = RegExp(r'^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$').firstMatch(text);
       if (match == null) return null;
       final first = int.parse(match.group(1)!);
       final second = int.parse(match.group(2)!);

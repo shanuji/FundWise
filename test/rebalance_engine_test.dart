@@ -52,9 +52,12 @@ void main() {
       mode: RebalanceMode.full,
     );
 
-    expect(plan.lines.single.proposedBuy, 4);
+    expect(plan.lines.first.constituent.symbol, 'BBB');
+    expect(plan.lines.first.proposedBuy, 4);
     expect(plan.sellProceeds, 400);
-    expect(plan.lines.single.projectedQuantity, 4);
+    expect(plan.lines.last.constituent.symbol, 'AAA');
+    expect(plan.lines.last.proposedSell, 4);
+    expect(plan.lines.last.projectedQuantity, 0);
   });
 
   test('rejects a budget below zero and invalid target weights', () {

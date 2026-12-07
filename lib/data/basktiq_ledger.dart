@@ -3,9 +3,9 @@ import 'package:sqflite/sqflite.dart';
 
 /// Local, transactional ledger foundation for BasktIQ.
 ///
-/// Physical shares are stored once in [physical_holdings]. Basket ownership is
-/// a virtual allocation in [basket_allocations]. Wallet cash is one shared
-/// ledger and is never duplicated across baskets.
+/// Each basket owns an independent holding quantity and cost basis in
+/// [basket_holdings]. The same symbol may be held independently in multiple
+/// baskets. Wallet cash is one shared ledger.
 class BasktIqLedger {
   BasktIqLedger._();
 
@@ -59,7 +59,7 @@ class BasktIqLedger {
       )
     ''');
     await db.execute('''
-      CREATE TABLE basket_allocations (
+      CREATE TABLE basket_holdings (
         basket_id TEXT NOT NULL,
         symbol TEXT NOT NULL,
         exchange TEXT NOT NULL,
@@ -133,7 +133,7 @@ class BasktIqLedger {
       'CREATE INDEX idx_transactions_date ON ledger_transactions(executed_at)',
     );
     await db.execute(
-      'CREATE INDEX idx_allocations_security ON basket_allocations(symbol, exchange)',
+      'CREATE INDEX idx_basket_holdings_security ON basket_holdings(symbol, exchange)',
     );
   }
 
@@ -195,27 +195,8 @@ class BasktIqLedger {
         'company_name': companyName,
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
 
-      final physical = await txn.query(
-        'physical_holdings',
-        where: 'symbol = ? AND exchange = ?',
-        whereArgs: [symbol.toUpperCase(), exchange.toUpperCase()],
-      );
-      final currentPhysical = physical.isEmpty
-          ? 0
-          : physical.first['quantity'] as int;
-      await txn.insert(
-        'physical_holdings',
-        {
-          'symbol': symbol.toUpperCase(),
-          'exchange': exchange.toUpperCase(),
-          'quantity': currentPhysical + quantity,
-          'updated_at': DateTime.now().toUtc().toIso8601String(),
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-
       final allocation = await txn.query(
-        'basket_allocations',
+        'basket_holdings',
         where: 'basket_id = ? AND symbol = ? AND exchange = ?',
         whereArgs: [basketId, symbol.toUpperCase(), exchange.toUpperCase()],
       );
@@ -227,7 +208,7 @@ class BasktIqLedger {
       final nextAverage =
           nextQty == 0 ? 0.0 : ((oldQty * oldCost) + quantity * averageCost) / nextQty;
       await txn.insert(
-        'basket_allocations',
+        'basket_holdings',
         {
           'basket_id': basketId,
           'symbol': symbol.toUpperCase(),
@@ -278,20 +259,13 @@ class BasktIqLedger {
       await _requireBasket(txn, basketId);
       await _requireSecurity(txn, symbol, exchange);
       final key = [symbol.toUpperCase(), exchange.toUpperCase()];
-      final physical = await _quantity(txn, 'physical_holdings', key);
       final allocation = await _allocation(txn, basketId, key);
       final nextQty = allocation.quantity + quantity;
       final average = nextQty == 0
           ? 0.0
           : ((allocation.quantity * allocation.averageCost) + quantity * price) /
               nextQty;
-      await txn.insert('physical_holdings', {
-        'symbol': key[0],
-        'exchange': key[1],
-        'quantity': physical + quantity,
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
-      await txn.insert('basket_allocations', {
+      await txn.insert('basket_holdings', {
         'basket_id': basketId,
         'symbol': key[0],
         'exchange': key[1],
@@ -352,24 +326,11 @@ class BasktIqLedger {
           'Basket $basketId has only ${allocation.quantity} shares of ${key[0]}; cannot sell $quantity.',
         );
       }
-      final physical = await _quantity(txn, 'physical_holdings', key);
-      if (physical < quantity) {
-        throw StateError('Physical holding is lower than the requested sell.');
-      }
       await txn.update(
-        'basket_allocations',
+        'basket_holdings',
         {'quantity': allocation.quantity - quantity},
         where: 'basket_id = ? AND symbol = ? AND exchange = ?',
         whereArgs: [basketId, key[0], key[1]],
-      );
-      await txn.update(
-        'physical_holdings',
-        {
-          'quantity': physical - quantity,
-          'updated_at': DateTime.now().toUtc().toIso8601String(),
-        },
-        where: 'symbol = ? AND exchange = ?',
-        whereArgs: key,
       );
       await txn.insert('ledger_transactions', {
         'id': transactionId,
@@ -396,7 +357,8 @@ class BasktIqLedger {
     });
   }
 
-  /// Reassigns virtual ownership only; physical shares and wallet do not move.
+  /// Reassigns shares between independent basket ledgers. The transfer is
+  /// non-market and does not change shared wallet cash or create P&L.
   Future<void> transferAllocation({
     required String transferId,
     required String fromBasketId,
@@ -422,11 +384,11 @@ class BasktIqLedger {
       final newToAverage = newToQty == 0
           ? 0.0
           : ((to.quantity * to.averageCost) + quantity * combinedCost) / newToQty;
-      await txn.update('basket_allocations', {
+      await txn.update('basket_holdings', {
         'quantity': from.quantity - quantity,
       }, where: 'basket_id = ? AND symbol = ? AND exchange = ?',
           whereArgs: [fromBasketId, key[0], key[1]]);
-      await txn.insert('basket_allocations', {
+      await txn.insert('basket_holdings', {
         'basket_id': toBasketId,
         'symbol': key[0],
         'exchange': key[1],
@@ -508,7 +470,7 @@ class BasktIqLedger {
     List<String> key,
   ) async {
     final rows = await txn.query(
-      'basket_allocations',
+      'basket_holdings',
       where: 'basket_id = ? AND symbol = ? AND exchange = ?',
       whereArgs: [basketId, ...key],
     );
@@ -524,15 +486,14 @@ class BasktIqLedger {
     String symbol,
     String exchange,
   ) async {
-    final rows = await txn.rawQuery(
-      '''SELECT COALESCE(SUM(quantity), 0) AS allocated
-         FROM basket_allocations WHERE symbol = ? AND exchange = ?''',
-      [symbol, exchange],
+    final rows = await txn.query(
+      'basket_holdings',
+      columns: ['quantity'],
+      where: 'symbol = ? AND exchange = ?',
+      whereArgs: [symbol, exchange],
     );
-    final allocated = (rows.first['allocated'] as num).toInt();
-    final physical = await _quantity(txn, 'physical_holdings', [symbol, exchange]);
-    if (allocated > physical) {
-      throw StateError('Virtual basket allocations exceed physical shares.');
+    if (rows.any((row) => (row['quantity'] as int) < 0)) {
+      throw StateError('Basket holding quantity cannot be negative.');
     }
   }
 

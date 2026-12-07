@@ -413,6 +413,138 @@ class BasktIqLedger {
     });
   }
 
+  /// Adds or withdraws money from the single shared cash wallet.
+  /// The external reference makes bank/broker imports idempotent.
+  Future<void> recordCashMovement({
+    required String entryId,
+    required String externalReference,
+    required double amount,
+    required DateTime effectiveAt,
+    required String note,
+  }) async {
+    if (!amount.isFinite || amount == 0 || externalReference.trim().isEmpty) {
+      throw ArgumentError('Cash movement amount and reference must be valid.');
+    }
+    final db = await database;
+    await db.insert('wallet_entries', {
+      'id': entryId,
+      'source_trade_id': externalReference,
+      'entry_type': amount > 0 ? 'DEPOSIT' : 'WITHDRAWAL',
+      'amount': amount,
+      'effective_at': effectiveAt.toUtc().toIso8601String(),
+      'note': note,
+    });
+  }
+
+  /// Creates a proposed plan and reserves shared cash atomically.
+  Future<void> reserveCash({
+    required String planId,
+    required String basketId,
+    required double amount,
+    required DateTime expiresAt,
+  }) async {
+    if (!amount.isFinite || amount <= 0 || !expiresAt.isAfter(DateTime.now())) {
+      throw ArgumentError('Reservation amount and expiry must be valid.');
+    }
+    final db = await database;
+    await db.transaction((txn) async {
+      await _requireBasket(txn, basketId);
+      final walletRows = await txn.rawQuery(
+        'SELECT COALESCE(SUM(amount), 0) AS balance FROM wallet_entries',
+      );
+      final balance = (walletRows.first['balance'] as num).toDouble();
+      final reservedRows = await txn.rawQuery(
+        '''SELECT COALESCE(SUM(cr.remaining_amount), 0) AS reserved
+           FROM cash_reservations cr
+           JOIN rebalance_plans rp ON rp.id = cr.plan_id
+           WHERE rp.status IN ('PROPOSED','APPROVED','PARTIAL')
+             AND (rp.expires_at IS NULL OR rp.expires_at > ?)''',
+        [DateTime.now().toUtc().toIso8601String()],
+      );
+      final reserved = (reservedRows.first['reserved'] as num).toDouble();
+      if (amount > balance - reserved + 0.000001) {
+        throw StateError(
+          'Insufficient unreserved cash. Available: ₹' +
+          (balance - reserved).toStringAsFixed(2),
+        );
+      }
+      await txn.insert('rebalance_plans', {
+        'id': planId,
+        'basket_id': basketId,
+        'status': 'PROPOSED',
+        'expires_at': expiresAt.toUtc().toIso8601String(),
+        'created_at': DateTime.now().toUtc().toIso8601String(),
+      });
+      await txn.insert('cash_reservations', {
+        'plan_id': planId,
+        'reserved_amount': amount,
+        'remaining_amount': amount,
+      });
+    });
+  }
+
+  /// Releases unspent reserved cash when a plan is cancelled or expires.
+  Future<void> releaseCashReservation(String planId, {bool expired = false}) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.update('cash_reservations', {'remaining_amount': 0},
+          where: 'plan_id = ?', whereArgs: [planId]);
+      await txn.update(
+        'rebalance_plans',
+        {'status': expired ? 'EXPIRED' : 'CANCELLED'},
+        where: 'id = ? AND status IN (\'PROPOSED\',\'APPROVED\',\'PARTIAL\')',
+        whereArgs: [planId],
+      );
+    });
+  }
+
+  /// Reduces a reservation after broker-confirmed fills; no trade is placed here.
+  Future<void> consumeCashReservation({
+    required String planId,
+    required double executedCost,
+    required bool planComplete,
+  }) async {
+    if (!executedCost.isFinite || executedCost < 0) {
+      throw ArgumentError('Executed cost must be valid.');
+    }
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.query('cash_reservations',
+          where: 'plan_id = ?', whereArgs: [planId]);
+      if (rows.isEmpty) throw StateError('Unknown cash reservation: $planId');
+      final remaining = (rows.first['remaining_amount'] as num).toDouble();
+      if (executedCost > remaining + 0.000001) {
+        throw StateError('Executed cost exceeds this plan\'s remaining reservation.');
+      }
+      final next = (remaining - executedCost).clamp(0.0, remaining);
+      await txn.update('cash_reservations', {'remaining_amount': next},
+          where: 'plan_id = ?', whereArgs: [planId]);
+      await txn.update('rebalance_plans',
+          {'status': planComplete ? 'EXECUTED' : 'PARTIAL'},
+          where: 'id = ?', whereArgs: [planId]);
+      if (planComplete) {
+        await txn.update('cash_reservations', {'remaining_amount': 0},
+            where: 'plan_id = ?', whereArgs: [planId]);
+      }
+    });
+  }
+
+  Future<double> availableSharedCash() async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      '''SELECT
+        (SELECT COALESCE(SUM(amount), 0) FROM wallet_entries) -
+        (SELECT COALESCE(SUM(cr.remaining_amount), 0)
+         FROM cash_reservations cr
+         JOIN rebalance_plans rp ON rp.id = cr.plan_id
+         WHERE rp.status IN ('PROPOSED','APPROVED','PARTIAL')
+           AND (rp.expires_at IS NULL OR rp.expires_at > ?))
+        AS available''',
+      [DateTime.now().toUtc().toIso8601String()],
+    );
+    return (rows.first['available'] as num).toDouble();
+  }
+
   Future<double> sharedWalletBalance() async {
     final db = await database;
     final rows = await db.rawQuery(

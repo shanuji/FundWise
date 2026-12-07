@@ -77,7 +77,6 @@ class RebalanceEngine {
     var holdingsValue = 0.0;
     final quantities = <String, int>{};
     final priceBySymbol = <String, double>{};
-    final targetBySymbol = <String, BasketConstituent>{};
 
     // Include every current holding, even if it has since been removed from
     // the target. Full rebalance can sell it; buy-only keeps it visible as drift.
@@ -104,10 +103,12 @@ class RebalanceEngine {
       }
       quantities.putIfAbsent(symbol, () => 0);
       priceBySymbol[symbol] = price;
-      targetBySymbol[symbol] = item;
     }
 
     final targetPortfolioValue = holdingsValue + additionalCash;
+    if (targetPortfolioValue <= 0 || !targetPortfolioValue.isFinite) {
+      throw ArgumentError('Existing holdings or additional cash are required.');
+    }
     final targetValues = <String, double>{
       for (final item in targets)
         item.symbol.toUpperCase():

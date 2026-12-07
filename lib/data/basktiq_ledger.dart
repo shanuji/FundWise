@@ -235,6 +235,7 @@ class BasktIqLedger {
     required double price,
     required double charges,
     required DateTime executedAt,
+    String? planId,
   }) async {
     _validateTrade(quantity, price, charges);
     final db = await database;
@@ -283,6 +284,24 @@ class BasktIqLedger {
         'effective_at': executedAt.toUtc().toIso8601String(),
         'note': 'Executed buy $key',
       });
+      if (planId != null) {
+        final reservation = await txn.query('cash_reservations',
+            where: 'plan_id = ?', whereArgs: [planId]);
+        if (reservation.isEmpty) {
+          throw StateError('Unknown cash reservation: $planId');
+        }
+        final remaining =
+            (reservation.first['remaining_amount'] as num).toDouble();
+        final executedCost = quantity * price + charges;
+        if (executedCost > remaining + 0.000001) {
+          throw StateError('Buy fill exceeds the plan cash reservation.');
+        }
+        await txn.update('cash_reservations',
+            {'remaining_amount': (remaining - executedCost).clamp(0.0, remaining)},
+            where: 'plan_id = ?', whereArgs: [planId]);
+        await txn.update('rebalance_plans', {'status': 'PARTIAL'},
+            where: 'id = ?', whereArgs: [planId]);
+      }
       await _assertAllocationInvariant(txn, key[0], key[1]);
     });
   }
@@ -308,6 +327,8 @@ class BasktIqLedger {
         whereArgs: [sourceTradeId],
       );
       if (duplicate.isNotEmpty) return;
+      await _requireBasket(txn, basketId);
+      await _requireSecurity(txn, symbol, exchange);
       final key = [symbol.toUpperCase(), exchange.toUpperCase()];
       final allocation = await _allocation(txn, basketId, key);
       if (allocation.quantity < quantity) {
@@ -362,6 +383,9 @@ class BasktIqLedger {
     }
     final db = await database;
     await db.transaction((txn) async {
+      await _requireBasket(txn, fromBasketId);
+      await _requireBasket(txn, toBasketId);
+      await _requireSecurity(txn, symbol, exchange);
       final key = [symbol.toUpperCase(), exchange.toUpperCase()];
       final from = await _allocation(txn, fromBasketId, key);
       final to = await _allocation(txn, toBasketId, key);
@@ -569,20 +593,6 @@ class BasktIqLedger {
       whereArgs: [symbol.toUpperCase(), exchange.toUpperCase()],
     );
     if (rows.isEmpty) throw StateError('Unknown security: $symbol');
-  }
-
-  Future<int> _quantity(
-    Transaction txn,
-    String table,
-    List<String> key,
-  ) async {
-    final rows = await txn.query(
-      table,
-      columns: ['quantity'],
-      where: 'symbol = ? AND exchange = ?',
-      whereArgs: key,
-    );
-    return rows.isEmpty ? 0 : rows.first['quantity'] as int;
   }
 
   Future<_Allocation> _allocation(

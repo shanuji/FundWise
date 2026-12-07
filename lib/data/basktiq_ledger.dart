@@ -48,17 +48,6 @@ class BasktIqLedger {
       )
     ''');
     await db.execute('''
-      CREATE TABLE physical_holdings (
-        symbol TEXT NOT NULL,
-        exchange TEXT NOT NULL,
-        quantity INTEGER NOT NULL CHECK (quantity >= 0),
-        updated_at TEXT NOT NULL,
-        PRIMARY KEY (symbol, exchange),
-        FOREIGN KEY (symbol, exchange)
-          REFERENCES securities(symbol, exchange)
-      )
-    ''');
-    await db.execute('''
       CREATE TABLE basket_holdings (
         basket_id TEXT NOT NULL,
         symbol TEXT NOT NULL,

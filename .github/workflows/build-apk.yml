@@ -4,37 +4,42 @@ on:
   push:
     branches:
       - main
+      - basktiq-v1
+      - basktiq-product-build
+  pull_request:
+    branches:
+      - main
+      - basktiq-v1
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
-
       - name: Set Up Java
         uses: actions/setup-java@v4
         with:
           distribution: 'zulu'
           java-version: '17'
-
       - name: Set Up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-
       - name: Generate Android Scaffolding
         run: flutter create --platforms android .
-
       - name: Install Dependencies
         run: flutter pub get
-
+      - name: Format Check
+        run: dart format --output=none --set-exit-if-changed .
+      - name: Analyze
+        run: flutter analyze
+      - name: Run Tests
+        run: flutter test
       - name: Build Android APK
         run: flutter build apk --release
-
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MutualFundApp-Release-APK
+          name: BasktIQ-Release-APK
           path: build/app/outputs/flutter-apk/app-release.apk

@@ -63,59 +63,120 @@ class TradebookImport {
   final List<ImportedPosition> positions;
   final DateTime? fromDate;
   final DateTime? toDate;
+  final int skippedRows;
 
   const TradebookImport({
     required this.trades,
     required this.positions,
     required this.fromDate,
     required this.toDate,
+    this.skippedRows = 0,
   });
 
   static TradebookImport parseXlsx(Uint8List bytes) {
     final workbook = Excel.decodeBytes(bytes);
-    final rows = <List<Data?>>[];
-    for (final sheet in workbook.tables.values) {
-      rows.addAll(sheet.rows);
-      if (rows.isNotEmpty) break;
-    }
-    if (rows.isEmpty) throw const FormatException('The workbook contains no readable rows.');
-
+    List<List<Data?>>? selectedRows;
+    Map<String, int>? selectedHeaders;
     int? headerIndex;
-    final headers = <String, int>{};
-    for (var i = 0; i < rows.length; i++) {
-      final candidate = <String, int>{};
-      for (var j = 0; j < rows[i].length; j++) {
-        final value = _cell(rows[i][j]).toLowerCase().trim();
-        if (value.isNotEmpty) candidate[value] = j;
-      }
-      if (candidate.containsKey('symbol') &&
-          candidate.containsKey('trade date') &&
-          candidate.containsKey('trade type') &&
-          candidate.containsKey('quantity') &&
-          candidate.containsKey('price')) {
-        headerIndex = i;
-        headers.addAll(candidate);
-        break;
-      }
+
+    String canonicalHeader(String raw) {
+      final key = raw.toLowerCase().trim().replaceAll(RegExp(r'[_\\s]+'), ' ');
+      const aliases = <String, String>{
+        'symbol': 'symbol',
+        'trading symbol': 'symbol',
+        'stock symbol': 'symbol',
+        'trade date': 'trade date',
+        'date': 'trade date',
+        'trade type': 'trade type',
+        'transaction type': 'trade type',
+        'buy sell': 'trade type',
+        'quantity': 'quantity',
+        'qty': 'quantity',
+        'price': 'price',
+        'trade price': 'price',
+        'isin': 'isin',
+        'exchange': 'exchange',
+        'segment': 'segment',
+        'series': 'series',
+        'trade id': 'trade id',
+        'trade no': 'trade id',
+        'trade number': 'trade id',
+        'order id': 'order id',
+        'order execution time': 'order execution time',
+        'execution time': 'order execution time',
+      };
+      return aliases[key] ?? '';
     }
-    if (headerIndex == null) {
-      throw const FormatException('Could not find the tradebook columns: Symbol, Trade Date, Trade Type, Quantity and Price.');
+
+    // Brokers often put a cover sheet or summary before the actual tradebook.
+    // Search every worksheet for the required header instead of stopping at
+    // the first non-empty worksheet.
+    for (final sheet in workbook.tables.values) {
+      final rows = sheet.rows;
+      for (var i = 0; i < rows.length; i++) {
+        final candidate = <String, int>{};
+        for (var j = 0; j < rows[i].length; j++) {
+          final key = canonicalHeader(_cell(rows[i][j]));
+          if (key.isNotEmpty) candidate[key] = j;
+        }
+        if (candidate.containsKey('symbol') &&
+            candidate.containsKey('trade date') &&
+            candidate.containsKey('trade type') &&
+            candidate.containsKey('quantity') &&
+            candidate.containsKey('price')) {
+          selectedRows = rows;
+          selectedHeaders = candidate;
+          headerIndex = i;
+          break;
+        }
+      }
+      if (selectedRows != null) break;
+    }
+    if (selectedRows == null || selectedHeaders == null || headerIndex == null) {
+      throw const FormatException(
+        'Could not find tradebook columns: Symbol, Trade Date, Trade Type, Quantity and Price.',
+      );
     }
 
     String value(List<Data?> row, String key) {
-      final index = headers[key];
+      final index = selectedHeaders![key];
       return index == null || index >= row.length ? '' : _cell(row[index]).trim();
     }
 
+    DateTime? parseDate(String raw) {
+      final text = raw.trim();
+      final iso = DateTime.tryParse(text);
+      if (iso != null) return iso;
+      final match = RegExp(r'^(\\d{1,2})[-/](\\d{1,2})[-/](\\d{4})$').firstMatch(text);
+      if (match == null) return null;
+      final first = int.parse(match.group(1)!);
+      final second = int.parse(match.group(2)!);
+      final year = int.parse(match.group(3)!);
+      // Broker tradebooks commonly use dd-mm-yyyy. Do not guess for
+      // ambiguous dates; the documented convention here is day-first.
+      return DateTime.tryParse('${year.toString().padLeft(4, '0')}-${second.toString().padLeft(2, '0')}-${first.toString().padLeft(2, '0')}');
+    }
+
     final trades = <ImportedTrade>[];
-    for (final row in rows.skip(headerIndex + 1)) {
+    var skippedRows = 0;
+    for (final row in selectedRows.skip(headerIndex + 1)) {
       final symbol = value(row, 'symbol').toUpperCase();
-      final side = value(row, 'trade type').toLowerCase();
-      if (symbol.isEmpty || (side != 'buy' && side != 'sell')) continue;
-      final date = DateTime.tryParse(value(row, 'trade date'));
+      final rawSide = value(row, 'trade type').toLowerCase();
+      if (symbol.isEmpty && rawSide.isEmpty) continue;
+      final side = switch (rawSide) {
+        'b' || 'buy' || 'purchase' => 'buy',
+        's' || 'sell' || 'sale' => 'sell',
+        _ => '',
+      };
+      final date = parseDate(value(row, 'trade date'));
       final quantity = _number(value(row, 'quantity'));
       final price = _number(value(row, 'price'));
-      if (date == null || quantity <= 0 || price <= 0) continue;
+      if (symbol.isEmpty || side.isEmpty || date == null ||
+          !quantity.isFinite || quantity <= 0 ||
+          !price.isFinite || price <= 0) {
+        skippedRows++;
+        continue;
+      }
       trades.add(ImportedTrade(
         symbol: symbol,
         isin: value(row, 'isin'),
@@ -131,12 +192,19 @@ class TradebookImport {
         executionTime: DateTime.tryParse(value(row, 'order execution time')),
       ));
     }
-    if (trades.isEmpty) throw const FormatException('No valid buy/sell trade rows were found.');
+    if (trades.isEmpty) {
+      throw FormatException(
+        skippedRows > 0
+            ? 'No valid buy/sell trade rows were found; $skippedRows candidate rows were skipped.'
+            : 'No valid buy/sell trade rows were found.',
+      );
+    }
 
     trades.sort((a, b) {
       final byDate = a.tradeDate.compareTo(b.tradeDate);
       if (byDate != 0) return byDate;
-      return (a.executionTime ?? a.tradeDate).compareTo(b.executionTime ?? b.tradeDate);
+      return (a.executionTime ?? a.tradeDate)
+          .compareTo(b.executionTime ?? b.tradeDate);
     });
 
     final positions = _buildPositions(trades);
@@ -146,6 +214,7 @@ class TradebookImport {
       positions: positions,
       fromDate: dates.first,
       toDate: dates.last,
+      skippedRows: skippedRows,
     );
   }
 

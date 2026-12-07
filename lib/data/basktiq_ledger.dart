@@ -743,6 +743,17 @@ class BasktIqLedger {
     return (rows.first['available'] as num).toDouble();
   }
 
+  /// Archives a basket without deleting its ledger history or transactions.
+  Future<void> archiveBasket(String basketId) async {
+    final db = await database;
+    await db.update(
+      'baskets',
+      {'archived_at': DateTime.now().toUtc().toIso8601String()},
+      where: 'id = ? AND archived_at IS NULL',
+      whereArgs: [basketId],
+    );
+  }
+
   Future<List<Map<String, Object?>>> listBaskets() async {
     final db = await database;
     return db.rawQuery(

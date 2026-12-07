@@ -593,6 +593,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   @override
   Widget build(BuildContext context) {
     final allocation = _allocation;
+    final enteredBudget = double.tryParse(_budgetController.text.trim()) ?? 0;
     double? minimumForAllStocks;
     if (_lines.isNotEmpty &&
         _lines.every((line) => line.symbol.trim().isNotEmpty &&
@@ -788,10 +789,10 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                     Text('₹${minimumForAllStocks.toStringAsFixed(0)}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: _blue)),
                     const SizedBox(height: 4),
                     const Text('Theoretical minimum based on current entered prices and target weights to allocate at least one share to each constituent. Actual whole-share allocation can still vary.', style: TextStyle(fontSize: 11, height: 1.35, color: Color(0xFF58738B))),
-                    if (double.tryParse(_budgetController.text.trim()) case final budget? when budget < minimumForAllStocks)
+                    if (enteredBudget > 0 && enteredBudget < minimumForAllStocks)
                       Padding(
                         padding: const EdgeInsets.only(top: 7),
-                        child: Text('Your entered amount is below this estimate by ₹${(minimumForAllStocks - budget).toStringAsFixed(0)}.', style: const TextStyle(color: _red, fontSize: 12, fontWeight: FontWeight.w700)),
+                        child: Text('Your entered amount is below this estimate by ₹${(minimumForAllStocks - enteredBudget).toStringAsFixed(0)}.', style: const TextStyle(color: _red, fontSize: 12, fontWeight: FontWeight.w700)),
                       ),
                   ],
                 ),

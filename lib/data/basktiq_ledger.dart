@@ -534,6 +534,12 @@ class BasktIqLedger {
     }
     final db = await database;
     await db.transaction((txn) async {
+      final existingTransfer = await txn.query(
+        'ledger_transactions',
+        where: 'id = ?',
+        whereArgs: ['$transferId-OUT'],
+      );
+      if (existingTransfer.isNotEmpty) return;
       await _requireBasket(txn, fromBasketId);
       await _requireBasket(txn, toBasketId);
       await _requireSecurity(txn, symbol, exchange);

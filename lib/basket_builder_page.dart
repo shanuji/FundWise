@@ -586,8 +586,18 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   }
 
   Future<void> _deleteSaved(_SavedBasket basket) async {
-    setState(() => _saved.removeWhere((item) => item.id == basket.id));
-    await _persistSaved();
+    try {
+      await BasktIqLedger.instance.archiveBasket(basket.id);
+      if (!mounted) return;
+      setState(() {
+        _saved.removeWhere((item) => item.id == basket.id);
+        _notice = 'Basket archived. Its holdings and transaction history are preserved.';
+        _error = null;
+      });
+      await _persistSaved();
+    } catch (error) {
+      if (mounted) setState(() => _error = 'Could not archive basket: $error');
+    }
   }
 
   @override

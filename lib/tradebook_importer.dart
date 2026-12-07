@@ -63,14 +63,15 @@ class TradebookImport {
   final List<ImportedPosition> positions;
   final DateTime? fromDate;
   final DateTime? toDate;
-  final int skippedRows;
+  final List<String> skippedRowDetails;
+  int get skippedRows => skippedRowDetails.length;
 
   const TradebookImport({
     required this.trades,
     required this.positions,
     required this.fromDate,
     required this.toDate,
-    this.skippedRows = 0,
+    this.skippedRowDetails = const [],
   });
 
   static TradebookImport parseXlsx(Uint8List bytes) {
@@ -158,8 +159,9 @@ class TradebookImport {
     }
 
     final trades = <ImportedTrade>[];
-    var skippedRows = 0;
-    for (final row in selectedRows.skip(headerIndex + 1)) {
+    final skippedRowDetails = <String>[];
+    for (var rowIndex = headerIndex + 1; rowIndex < selectedRows.length; rowIndex++) {
+      final row = selectedRows[rowIndex];
       final symbol = value(row, 'symbol').toUpperCase();
       final rawSide = value(row, 'trade type').toLowerCase();
       if (symbol.isEmpty && rawSide.isEmpty) continue;
@@ -171,10 +173,14 @@ class TradebookImport {
       final date = parseDate(value(row, 'trade date'));
       final quantity = _number(value(row, 'quantity'));
       final price = _number(value(row, 'price'));
-      if (symbol.isEmpty || side.isEmpty || date == null ||
-          !quantity.isFinite || quantity <= 0 ||
-          !price.isFinite || price <= 0) {
-        skippedRows++;
+      final issues = <String>[];
+      if (symbol.isEmpty) issues.add('missing symbol');
+      if (side.isEmpty) issues.add('unsupported trade type');
+      if (date == null) issues.add('invalid trade date');
+      if (!quantity.isFinite || quantity <= 0) issues.add('invalid quantity');
+      if (!price.isFinite || price <= 0) issues.add('invalid price');
+      if (issues.isNotEmpty) {
+        skippedRowDetails.add('Row ${rowIndex + 1}: ${issues.join(', ')}');
         continue;
       }
       trades.add(ImportedTrade(
@@ -194,8 +200,8 @@ class TradebookImport {
     }
     if (trades.isEmpty) {
       throw FormatException(
-        skippedRows > 0
-            ? 'No valid buy/sell trade rows were found; $skippedRows candidate rows were skipped.'
+        skippedRowDetails.isNotEmpty
+            ? 'No valid buy/sell trade rows were found; ${skippedRowDetails.length} candidate rows were skipped.'
             : 'No valid buy/sell trade rows were found.',
       );
     }
@@ -214,7 +220,7 @@ class TradebookImport {
       positions: positions,
       fromDate: dates.first,
       toDate: dates.last,
-      skippedRows: skippedRows,
+      skippedRowDetails: skippedRowDetails,
     );
   }
 

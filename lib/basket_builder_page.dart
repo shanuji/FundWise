@@ -593,6 +593,24 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   @override
   Widget build(BuildContext context) {
     final allocation = _allocation;
+    double? minimumForAllStocks;
+    if (_lines.isNotEmpty &&
+        _lines.every((line) => line.symbol.trim().isNotEmpty &&
+            line.price.isFinite && line.price > 0) &&
+        (_weightTotal - 100).abs() <= 0.05) {
+      try {
+        minimumForAllStocks = _optimizer.theoreticalMinimum(
+          constituents: _lines.map((line) => BasketConstituent(
+            symbol: line.symbol,
+            name: line.name,
+            targetWeight: line.weight,
+          )).toList(),
+          prices: {for (final line in _lines) line.symbol.toUpperCase(): line.price},
+        );
+      } catch (_) {
+        minimumForAllStocks = null;
+      }
+    }
     return Scaffold(
       backgroundColor: const Color(0xFFEAF5FF),
       appBar: AppBar(
@@ -756,6 +774,29 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
             ),
             const SizedBox(height: 8),
             OutlinedButton.icon(onPressed: _saveBasket, icon: const Icon(Icons.bookmark_add_outlined), label: const Text('Save basket')),
+          ],
+          if (minimumForAllStocks != null) ...[
+            const SizedBox(height: 12),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Minimum to include every stock', style: TextStyle(fontWeight: FontWeight.w800, color: _navy)),
+                    const SizedBox(height: 5),
+                    Text('₹${minimumForAllStocks.toStringAsFixed(0)}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: _blue)),
+                    const SizedBox(height: 4),
+                    const Text('Theoretical minimum based on current entered prices and target weights to allocate at least one share to each constituent. Actual whole-share allocation can still vary.', style: TextStyle(fontSize: 11, height: 1.35, color: Color(0xFF58738B))),
+                    if (double.tryParse(_budgetController.text.trim()) case final budget? when budget < minimumForAllStocks)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 7),
+                        child: Text('Your entered amount is below this estimate by ₹${(minimumForAllStocks - budget).toStringAsFixed(0)}.', style: const TextStyle(color: _red, fontSize: 12, fontWeight: FontWeight.w700)),
+                      ),
+                  ],
+                ),
+              ),
+            ),
           ],
           if (allocation != null) ...[
             const SizedBox(height: 18),

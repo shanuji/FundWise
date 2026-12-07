@@ -41,6 +41,22 @@ void main() {
     expect(plan.cashRemaining, greaterThanOrEqualTo(0));
   });
 
+  test('full rebalance liquidates holdings removed from the target', () {
+    final plan = engine.calculate(
+      targets: const [
+        BasketConstituent(symbol: 'BBB', name: 'Beta', targetWeight: 100),
+      ],
+      currentQuantities: const {'AAA': 4},
+      prices: const {'AAA': 100.0, 'BBB': 100.0},
+      additionalCash: 0,
+      mode: RebalanceMode.full,
+    );
+
+    expect(plan.lines.single.proposedBuy, 4);
+    expect(plan.sellProceeds, 400);
+    expect(plan.lines.single.projectedQuantity, 4);
+  });
+
   test('rejects a budget below zero and invalid target weights', () {
     expect(
       () => engine.calculate(

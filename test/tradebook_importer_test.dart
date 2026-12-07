@@ -31,6 +31,22 @@ void main() {
     expect(imported.positions.single.realisedPnl, 80);
   });
 
+  test('finds tradebook on a later sheet, accepts broker header aliases and reports skipped rows', () {
+    final book = Excel.createExcel();
+    _appendRow(book['Sheet1'], ['Account Summary', 'Value']);
+    final sheet = book['Trades'];
+    _appendRow(sheet, ['Trading Symbol', 'ISIN', 'Date', 'Exchange', 'Segment', 'Transaction Type', 'Qty', 'Trade Price', 'Trade No']);
+    _appendRow(sheet, ['XYZ', 'INE000B01000', '07-02-2026', 'NSE', 'EQ', 'B', 5, 200, 'T-1']);
+    _appendRow(sheet, ['XYZ', 'INE000B01000', 'not-a-date', 'NSE', 'EQ', 'S', 2, 220, 'T-2']);
+    final imported = TradebookImport.parseXlsx(Uint8List.fromList(book.encode()!));
+
+    expect(imported.trades, hasLength(1));
+    expect(imported.trades.single.side, 'buy');
+    expect(imported.trades.single.tradeDate, DateTime(2026, 2, 7));
+    expect(imported.positions.single.netQuantity, 5);
+    expect(imported.skippedRows, 1);
+  });
+
   test('rejects workbooks without tradebook headers', () {
     final book = Excel.createExcel();
     _appendRow(book['Sheet1'], ['Name', 'Value']);

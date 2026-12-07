@@ -90,7 +90,11 @@ class _BasktIQShellState extends State<BasktIQShell> {
         ),
         child: SafeArea(
           bottom: true,
-          child: switch (_tab) {\n            0 => _Dashboard(onCreate: () => setState(() => _tab = 1)),\n            1 => const BasketBuilderPage(),\n            _ => const PortfolioPage(),\n          },
+          child: switch (_tab) {
+            0 => _Dashboard(onCreate: () => setState(() => _tab = 1)),
+            1 => const BasketBuilderPage(),
+            _ => const PortfolioPage(),
+          },
         ),
       ),
       bottomNavigationBar: NavigationBar(
@@ -98,7 +102,8 @@ class _BasktIQShellState extends State<BasktIQShell> {
         onDestinationSelected: (value) => setState(() => _tab = value),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.dashboard_rounded), label: 'Overview'),
-          NavigationDestination(icon: Icon(Icons.add_chart_rounded), label: 'Build basket'),\n          NavigationDestination(icon: Icon(Icons.account_balance_wallet_rounded), label: 'Portfolio'),
+          NavigationDestination(icon: Icon(Icons.add_chart_rounded), label: 'Build basket'),
+          NavigationDestination(icon: Icon(Icons.account_balance_wallet_rounded), label: 'Portfolio'),
         ],
       ),
     );
@@ -145,7 +150,8 @@ class _Dashboard extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('YOUR NEXT BASKET', style: TextStyle(color: Color(0xFFBDEEFF), fontSize: 11, letterSpacing: 1.5, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 12),
-                const Text('From a screenshot\nto an investment plan.', style: TextStyle(color: Colors.white, fontSize: 27, height: 1.12, fontWeight: FontWeight.w800, letterSpacing: -.5)),
+                const Text('From a screenshot
+to an investment plan.', style: TextStyle(color: Colors.white, fontSize: 27, height: 1.12, fontWeight: FontWeight.w800, letterSpacing: -.5)),
                 const SizedBox(height: 12),
                 const Text('Import stock weights, identify NSE tickers and calculate whole-share quantities for your budget.', style: TextStyle(color: Color(0xFFE0F5FF), height: 1.45, fontSize: 13)),
                 const SizedBox(height: 20),

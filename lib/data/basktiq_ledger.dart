@@ -187,8 +187,66 @@ class BasktIqLedger {
         'isin': isin,
         'company_name': companyName.trim(),
       },
-      conflictAlgorithm: ConflictAlgorithm.replace,
+      conflictAlgorithm: ConflictAlgorithm.ignore,
     );
+    await db.update(
+      'securities',
+      {'company_name': companyName.trim(), if (isin != null) 'isin': isin},
+      where: 'symbol = ? AND exchange = ?',
+      whereArgs: [symbol.trim().toUpperCase(), exchange.trim().toUpperCase()],
+    );
+  }
+
+  /// Creates a basket and its first target version atomically.
+  Future<int> createBasketWithTargets({
+    required String id,
+    required String name,
+    required List<Map<String, Object?>> targets,
+    required DateTime effectiveAt,
+  }) async {
+    if (name.trim().isEmpty || targets.isEmpty) {
+      throw ArgumentError('Basket name and at least one target are required.');
+    }
+    final total = targets.fold<double>(
+      0, (sum, row) => sum + (row['target_weight'] as num).toDouble());
+    if ((total - 100).abs() > 0.05 ||
+        targets.any((row) => (row['target_weight'] as num).toDouble() <= 0)) {
+      throw ArgumentError('Target weights must total 100%.');
+    }
+    final db = await database;
+    return db.transaction((txn) async {
+      await txn.insert('baskets', {
+        'id': id,
+        'name': name.trim(),
+        'target_status': 'active',
+        'created_at': DateTime.now().toUtc().toIso8601String(),
+      });
+      final timestamp = effectiveAt.toUtc().toIso8601String();
+      for (final row in targets) {
+        final symbol = (row['symbol'] as String).trim().toUpperCase();
+        final exchange = ((row['exchange'] as String?) ?? 'NSE').trim().toUpperCase();
+        final companyName = (row['company_name'] as String?) ?? symbol;
+        await txn.insert('securities', {
+          'symbol': symbol,
+          'exchange': exchange,
+          'isin': row['isin'],
+          'company_name': companyName.trim(),
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        await txn.update('securities', {
+          'company_name': companyName.trim(),
+          if (row['isin'] != null) 'isin': row['isin'],
+        }, where: 'symbol = ? AND exchange = ?', whereArgs: [symbol, exchange]);
+        await txn.insert('basket_targets', {
+          'basket_id': id,
+          'target_version': 1,
+          'symbol': symbol,
+          'exchange': exchange,
+          'target_weight': row['target_weight'],
+          'effective_at': timestamp,
+        });
+      }
+      return 1;
+    });
   }
 
   /// Saves a complete target version for a basket. Existing versions remain

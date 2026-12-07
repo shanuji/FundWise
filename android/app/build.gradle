@@ -23,7 +23,7 @@ if (flutterVersionName == null) {
 }
 
 android {
-    namespace "com.example.fundwise"
+    namespace "com.example.basktiq"
     compileSdk 36
     ndkVersion flutter.ndkVersion
 
@@ -41,7 +41,7 @@ android {
     }
 
     defaultConfig {
-        applicationId "com.example.fundwise"
+        applicationId "com.example.basktiq"
         minSdk flutter.minSdkVersion
         targetSdk 36
         versionCode flutterVersionCode.toInteger()

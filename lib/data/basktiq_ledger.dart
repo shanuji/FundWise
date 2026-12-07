@@ -17,8 +17,9 @@ class BasktIqLedger {
     final root = await getDatabasesPath();
     final db = await openDatabase(
       p.join(root, 'basktiq_ledger.db'),
-      version: 1,
+      version: 2,
       onCreate: _createSchema,
+      onUpgrade: _upgradeSchema,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
@@ -36,6 +37,19 @@ class BasktIqLedger {
           CHECK (target_status IN ('draft', 'active')),
         created_at TEXT NOT NULL,
         archived_at TEXT
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE basket_targets (
+        basket_id TEXT NOT NULL,
+        target_version INTEGER NOT NULL,
+        symbol TEXT NOT NULL,
+        exchange TEXT NOT NULL,
+        target_weight REAL NOT NULL CHECK (target_weight > 0 AND target_weight <= 100),
+        effective_at TEXT NOT NULL,
+        PRIMARY KEY (basket_id, target_version, symbol, exchange),
+        FOREIGN KEY (basket_id) REFERENCES baskets(id),
+        FOREIGN KEY (symbol, exchange) REFERENCES securities(symbol, exchange)
       )
     ''');
     await db.execute('''
@@ -126,6 +140,24 @@ class BasktIqLedger {
     );
   }
 
+  Future<void> _upgradeSchema(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await db.execute('''
+        CREATE TABLE basket_targets (
+          basket_id TEXT NOT NULL,
+          target_version INTEGER NOT NULL,
+          symbol TEXT NOT NULL,
+          exchange TEXT NOT NULL,
+          target_weight REAL NOT NULL CHECK (target_weight > 0 AND target_weight <= 100),
+          effective_at TEXT NOT NULL,
+          PRIMARY KEY (basket_id, target_version, symbol, exchange),
+          FOREIGN KEY (basket_id) REFERENCES baskets(id),
+          FOREIGN KEY (symbol, exchange) REFERENCES securities(symbol, exchange)
+        )
+      ''');
+    }
+  }
+
   Future<void> createBasket({
     required String id,
     required String name,
@@ -157,6 +189,62 @@ class BasktIqLedger {
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+  }
+
+  /// Saves a complete target version for a basket. Existing versions remain
+  /// immutable so past rebalance decisions can be reconstructed.
+  Future<int> saveBasketTargets({
+    required String basketId,
+    required List<Map<String, Object?>> targets,
+    required DateTime effectiveAt,
+  }) async {
+    if (targets.isEmpty) throw ArgumentError('At least one target is required.');
+    final total = targets.fold<double>(
+      0, (sum, row) => sum + (row['target_weight'] as num).toDouble());
+    if ((total - 100).abs() > 0.05 ||
+        targets.any((row) => (row['target_weight'] as num).toDouble() <= 0)) {
+      throw ArgumentError('Target weights must total 100%.');
+    }
+    final db = await database;
+    return db.transaction((txn) async {
+      await _requireBasket(txn, basketId);
+      final versionRows = await txn.rawQuery(
+        'SELECT COALESCE(MAX(target_version), 0) AS version FROM basket_targets WHERE basket_id = ?',
+        [basketId],
+      );
+      final version = (versionRows.first['version'] as int) + 1;
+      final timestamp = effectiveAt.toUtc().toIso8601String();
+      for (final row in targets) {
+        final symbol = (row['symbol'] as String).trim().toUpperCase();
+        final exchange = ((row['exchange'] as String?) ?? 'NSE').trim().toUpperCase();
+        await _requireSecurity(txn, symbol, exchange);
+        await txn.insert('basket_targets', {
+          'basket_id': basketId,
+          'target_version': version,
+          'symbol': symbol,
+          'exchange': exchange,
+          'target_weight': row['target_weight'],
+          'effective_at': timestamp,
+        });
+      }
+      return version;
+    });
+  }
+
+  Future<List<Map<String, Object?>>> basketTargets(String basketId) async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      '''SELECT t.target_version, t.symbol, t.exchange, t.target_weight,
+                t.effective_at, s.company_name
+         FROM basket_targets t
+         JOIN securities s ON s.symbol = t.symbol AND s.exchange = t.exchange
+         WHERE t.basket_id = ? AND t.target_version = (
+           SELECT MAX(target_version) FROM basket_targets WHERE basket_id = ?
+         )
+         ORDER BY t.target_weight DESC''',
+      [basketId, basketId],
+    );
+    return rows;
   }
 
   /// Adds shares already owned before BasktIQ was installed.

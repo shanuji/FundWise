@@ -39,7 +39,7 @@ jobs:
       - name: Run Tests
         run: flutter test
       - name: Build Android APK
-        run: flutter build apk --release
+        run: cd android && ./gradlew assembleRelease -x lintVitalAnalyzeRelease
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:

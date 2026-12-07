@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'basket_builder_page.dart';
+import 'portfolio_page.dart';
 
 void main() => runApp(const BasktIQApp());
 
@@ -89,7 +90,7 @@ class _BasktIQShellState extends State<BasktIQShell> {
         ),
         child: SafeArea(
           bottom: true,
-          child: _tab == 0 ? _Dashboard(onCreate: () => setState(() => _tab = 1)) : const BasketBuilderPage(),
+          child: switch (_tab) {\n            0 => _Dashboard(onCreate: () => setState(() => _tab = 1)),\n            1 => const BasketBuilderPage(),\n            _ => const PortfolioPage(),\n          },
         ),
       ),
       bottomNavigationBar: NavigationBar(
@@ -97,7 +98,7 @@ class _BasktIQShellState extends State<BasktIQShell> {
         onDestinationSelected: (value) => setState(() => _tab = value),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.dashboard_rounded), label: 'Overview'),
-          NavigationDestination(icon: Icon(Icons.add_chart_rounded), label: 'Build basket'),
+          NavigationDestination(icon: Icon(Icons.add_chart_rounded), label: 'Build basket'),\n          NavigationDestination(icon: Icon(Icons.account_balance_wallet_rounded), label: 'Portfolio'),
         ],
       ),
     );

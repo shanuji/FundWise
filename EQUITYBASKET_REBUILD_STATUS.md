@@ -10,7 +10,7 @@ BasktIQ is the Android-first Indian equity basket builder and portfolio manager 
 
 ## Product baseline
 The implementation contract is `docs/BASKTIQ_PRODUCT_SPEC.md`.
-Default product decisions: shared physical holdings with virtual basket allocations, one shared cash pool, manual trade execution, and local-first storage.
+Default product decisions: independent holdings and cost basis per basket, one shared cash pool, manual trade execution, and local-first storage.
 
 ## Existing foundation (preserved)
 - Existing manual transaction ledger, per-basket transaction records, holdings calculations, CSV import/export, performance reports and tax-estimate screens remain in the repository.
@@ -23,7 +23,7 @@ Default product decisions: shared physical holdings with virtual basket allocati
 - Retained the existing app identity and original development branch history.
 
 ## Known gaps (do not describe as production-ready)
-- The current saved basket flow is not yet a durable portfolio ledger with physical holdings, virtual allocations and shared cash.
+- The new SQLite ledger foundation is being added for independent per-basket holdings and shared cash; it is not yet wired through every screen.
 - OCR extraction is a candidate parser; every row requires review and real screenshots need device QA.
 - The tradebook parser is not yet a full contract-note import/reconciliation workflow with idempotency and exception resolution.
 - Rebalance output is currently an allocation calculation, not a full holdings-aware buy/sell execution workflow.
@@ -33,7 +33,7 @@ Default product decisions: shared physical holdings with virtual basket allocati
 ## Next implementation milestones
 1. Durable local database and data-preserving migrations.
 2. Multiple basket target versions and OCR review workflow.
-3. Physical holdings ledger plus virtual basket allocation and shared cash invariants.
+3. Independent basket holdings ledger, shared cash and atomic trade posting.
 4. Holdings-aware full rebalance, buy-only and manual proposals.
 5. Zerodha tradebook/contract-note preview, duplicate detection and reconciliation.
 6. Quote provider verification, timestamp/status UI and safe stale-price handling.

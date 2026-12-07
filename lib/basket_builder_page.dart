@@ -6,6 +6,7 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'tradebook_importer.dart';
+import 'data/basktiq_ledger.dart';
 
 import 'basket_models.dart';
 import 'basket_optimizer.dart';
@@ -512,7 +513,8 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       setState(() => _error = 'Add constituents whose target weights total 100% before saving.');
       return;
     }
-    if (_lines.any((line) => line.symbol.trim().isEmpty) || _lines.map((line) => line.symbol.trim().toUpperCase()).toSet().length != _lines.length) {
+    if (_lines.any((line) => line.symbol.trim().isEmpty) ||
+        _lines.map((line) => line.symbol.trim().toUpperCase()).toSet().length != _lines.length) {
       setState(() => _error = 'Resolve every NSE ticker and remove duplicates before saving.');
       return;
     }
@@ -521,23 +523,55 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       setState(() => _error = 'Give this basket a name before saving.');
       return;
     }
+
     final id = DateTime.now().microsecondsSinceEpoch.toString();
-    setState(() {
-      _saved.insert(0, _SavedBasket(
-        id,
-        name,
-        _lines.map((line) => _DraftLine(
-          symbol: line.symbol,
-          name: line.name,
-          weight: line.weight,
-          price: line.price,
-        )).toList(),
-      ));
-    });
-    await _persistSaved();
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Basket saved on this device.')),
+    final saved = _SavedBasket(
+      id,
+      name,
+      _lines.map((line) => _DraftLine(
+        symbol: line.symbol,
+        name: line.name,
+        weight: line.weight,
+        price: line.price,
+      )).toList(),
     );
+
+    try {
+      final ledger = BasktIqLedger.instance;
+      await ledger.createBasket(id: id, name: name, targetsAreValid: true);
+      for (final line in _lines) {
+        await ledger.upsertSecurity(
+          symbol: line.symbol,
+          exchange: 'NSE',
+          companyName: line.name,
+        );
+      }
+      await ledger.saveBasketTargets(
+        basketId: id,
+        effectiveAt: DateTime.now(),
+        targets: _lines.map((line) => <String, Object?>{
+          'symbol': line.symbol,
+          'exchange': 'NSE',
+          'target_weight': line.weight,
+        }).toList(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _saved.insert(0, saved);
+        _error = null;
+        _notice = 'Basket and target version saved to the local ledger.';
+      });
+      await _persistSaved();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Basket saved on this device.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = 'Could not save basket to the local ledger: $error');
+      }
+    }
   }
 
   void _openSaved(_SavedBasket basket) {

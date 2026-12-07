@@ -597,13 +597,40 @@ class BasktIqLedger {
       throw ArgumentError('Cash movement amount and reference must be valid.');
     }
     final db = await database;
-    await db.insert('wallet_entries', {
-      'id': entryId,
-      'source_trade_id': externalReference,
-      'entry_type': amount > 0 ? 'DEPOSIT' : 'WITHDRAWAL',
-      'amount': amount,
-      'effective_at': effectiveAt.toUtc().toIso8601String(),
-      'note': note,
+    await db.transaction((txn) async {
+      final duplicate = await txn.query(
+        'wallet_entries',
+        where: 'source_trade_id = ?',
+        whereArgs: [externalReference],
+      );
+      if (duplicate.isNotEmpty) return;
+      if (amount < 0) {
+        final now = DateTime.now().toUtc().toIso8601String();
+        final walletRows = await txn.rawQuery(
+          'SELECT COALESCE(SUM(amount), 0) AS balance FROM wallet_entries',
+        );
+        final balance = (walletRows.first['balance'] as num).toDouble();
+        final reservedRows = await txn.rawQuery(
+          '''SELECT COALESCE(SUM(cr.remaining_amount), 0) AS reserved
+             FROM cash_reservations cr
+             JOIN rebalance_plans rp ON rp.id = cr.plan_id
+             WHERE rp.status IN ('PROPOSED','APPROVED','PARTIAL')
+               AND (rp.expires_at IS NULL OR rp.expires_at > ?)''',
+          [now],
+        );
+        final reserved = (reservedRows.first['reserved'] as num).toDouble();
+        if (-amount > balance - reserved + 0.000001) {
+          throw StateError('Withdrawal exceeds unreserved shared cash.');
+        }
+      }
+      await txn.insert('wallet_entries', {
+        'id': entryId,
+        'source_trade_id': externalReference,
+        'entry_type': amount > 0 ? 'DEPOSIT' : 'WITHDRAWAL',
+        'amount': amount,
+        'effective_at': effectiveAt.toUtc().toIso8601String(),
+        'note': note,
+      });
     });
   }
 

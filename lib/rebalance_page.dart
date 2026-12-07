@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'basket_models.dart';
 import 'data/basktiq_ledger.dart';
 import 'rebalance_engine.dart';
+import 'market_data/yahoo_nse_price_provider.dart';
 
 const _navy = Color(0xFF0B1B35);
 const _blue = Color(0xFF126A91);
@@ -19,6 +20,7 @@ class RebalancePage extends StatefulWidget {
 class _RebalancePageState extends State<RebalancePage> {
   final _ledger = BasktIqLedger.instance;
   final _engine = const RebalanceEngine();
+  final _priceProvider = YahooNsePriceProvider();
   final _cash = TextEditingController(text: '0');
   final Map<String, TextEditingController> _prices = {};
   List<Map<String, Object?>> _baskets = [];
@@ -39,6 +41,7 @@ class _RebalancePageState extends State<RebalancePage> {
 
   @override
   void dispose() {
+    _priceProvider.close();
     _cash.dispose();
     for (final c in _prices.values) { c.dispose(); }
     super.dispose();
@@ -81,6 +84,27 @@ class _RebalancePageState extends State<RebalancePage> {
       _error = null;
       _note = 'Enter a verified price for every target and existing holding. Prices are not assumed live.';
     });
+  }
+
+  Future<void> _refreshQuotes() async {
+    final symbols = _prices.keys.toList();
+    if (symbols.isEmpty) return;
+    setState(() { _loading = true; _error = null; _note = 'Fetching unofficial NSE quotes…'; });
+    try {
+      final quotes = await _priceProvider.fetchQuotes(symbols);
+      if (!mounted) return;
+      setState(() {
+        for (final entry in quotes.entries) {
+          _prices[entry.key]?.text = entry.value.price.toStringAsFixed(2);
+        }
+        _loading = false;
+        _note = quotes.isEmpty
+            ? 'No quotes returned. Enter prices manually; no values were assumed.'
+            : 'Updated ${quotes.length}/${symbols.length} quotes from Yahoo Finance NSE (unofficial). Verify timestamps and prices before trading.';
+      });
+    } catch (e) {
+      if (mounted) setState(() { _loading = false; _error = 'Quote refresh failed: $e'; });
+    }
   }
 
   void _calculate() {
@@ -175,6 +199,8 @@ class _RebalancePageState extends State<RebalancePage> {
                 onChanged: (_) => setState(() => _plan = null),
               ),
             )),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(onPressed: _loading ? null : _refreshQuotes, icon: const Icon(Icons.refresh_rounded), label: const Text('Fetch indicative quotes')),
             const SizedBox(height: 8),
             FilledButton.icon(onPressed: _targets.isEmpty ? null : _calculate, icon: const Icon(Icons.calculate_rounded), label: const Text('Calculate proposal')),
           ],

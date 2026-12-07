@@ -186,7 +186,7 @@ class TradebookImport {
       trades.add(ImportedTrade(
         symbol: symbol,
         isin: value(row, 'isin'),
-        tradeDate: date,
+        tradeDate: date!,
         exchange: value(row, 'exchange'),
         segment: value(row, 'segment'),
         series: value(row, 'series'),

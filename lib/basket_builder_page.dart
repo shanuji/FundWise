@@ -454,7 +454,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
           ..addAll(lines);
         _allocation = null;
         _busy = false;
-        _notice = 'Imported ${imported.trades.length} trades across ${imported.positions.length} symbols. Added ${open.length} open holdings to the editable basket. Initial weights are equal placeholders; edit them to your target allocation. Fetching latest available quotes…';
+        _notice = 'Imported ${imported.trades.length} trades across ${imported.positions.length} symbols. Added ${open.length} open holdings to the editable basket. ${imported.skippedRows} candidate rows skipped. Initial weights are equal placeholders; edit them to your target allocation. Fetching latest available quotes…';
       });
       await _refreshPrices();
     } catch (e) {

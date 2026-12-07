@@ -150,8 +150,7 @@ class _Dashboard extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('YOUR NEXT BASKET', style: TextStyle(color: Color(0xFFBDEEFF), fontSize: 11, letterSpacing: 1.5, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 12),
-                const Text('From a screenshot
-to an investment plan.', style: TextStyle(color: Colors.white, fontSize: 27, height: 1.12, fontWeight: FontWeight.w800, letterSpacing: -.5)),
+                const Text('From a screenshot\nto an investment plan.', style: TextStyle(color: Colors.white, fontSize: 27, height: 1.12, fontWeight: FontWeight.w800, letterSpacing: -.5)),
                 const SizedBox(height: 12),
                 const Text('Import stock weights, identify NSE tickers and calculate whole-share quantities for your budget.', style: TextStyle(color: Color(0xFFE0F5FF), height: 1.45, fontSize: 13)),
                 const SizedBox(height: 20),

@@ -399,9 +399,13 @@ class BasktIqLedger {
       final key = [symbol.toUpperCase(), exchange.toUpperCase()];
       final allocation = await _allocation(txn, basketId, key);
       final nextQty = allocation.quantity + quantity;
+      // Include buy-side charges in the weighted-average cost basis.
+      // This is aggregate average-cost accounting, not FIFO lot accounting.
       final average = nextQty == 0
           ? 0.0
-          : ((allocation.quantity * allocation.averageCost) + quantity * price) /
+          : ((allocation.quantity * allocation.averageCost) +
+                  (quantity * price) +
+                  charges) /
               nextQty;
       await txn.insert('basket_holdings', {
         'basket_id': basketId,

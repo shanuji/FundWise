@@ -26,8 +26,8 @@ class BasketOptimizer {
     );
     if (constituents.any((item) =>
             !item.targetWeight.isFinite || item.targetWeight <= 0) ||
-        (totalWeight - 100).abs() > 0.05) {
-      throw ArgumentError('Target weights must be positive and total 100%.');
+        (totalWeight - 99).abs() > 0.05) {
+      throw ArgumentError('Target weights must be positive and total 99%.');
     }
 
     final symbols = <String>{};

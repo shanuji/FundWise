@@ -440,7 +440,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       final imported = TradebookImport.parseXlsx(bytes);
       final open = imported.positions.where((position) => position.netQuantity > 0).toList();
       if (open.isEmpty) throw const FormatException('No open long holdings were found in this tradebook.');
-      final weight = 100.0 / open.length;
+      final weight = 99.0 / open.length;
       final lines = <_DraftLine>[];
       for (final position in open) {
         final name = await NseSymbolLookup.nameForSymbol(position.symbol) ?? position.symbol;
@@ -757,7 +757,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                     child: Row(
                       children: [
                         const Expanded(child: Text('Stock allocation', style: TextStyle(fontWeight: FontWeight.bold))),
-                        Text('${_weightTotal.toStringAsFixed(2)}%', style: TextStyle(fontWeight: FontWeight.bold, color: (_weightTotal - 100).abs() < 0.05 ? _green : _red)),
+                        Text('${_weightTotal.toStringAsFixed(2)}%', style: TextStyle(fontWeight: FontWeight.bold, color: (_weightTotal - 99).abs() < 0.05 ? _green : _red)),
                       ],
                     ),
                   ),
@@ -767,7 +767,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                     return ListTile(
                       title: Text(line.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, color: _navy, fontSize: 14)),
                       subtitle: Text(line.price > 0 ? '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  ₹${line.price.toStringAsFixed(2)}' : '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  Price needed', style: TextStyle(color: line.price > 0 && line.symbol.isNotEmpty ? const Color(0xFF58738B) : _red, fontSize: 12)),
-                      leading: CircleAvatar(radius: 23, backgroundColor: const Color(0xFFDDF1FB), child: Text('${line.weight.toStringAsFixed(line.weight % 1 == 0 ? 0 : 1)}%', style: const TextStyle(fontSize: 11, color: _blue, fontWeight: FontWeight.bold))),
+                      leading: CircleAvatar(radius: 23, backgroundColor: const Color(0xFFDDF1FB), child: Text('${line.weight.toStringAsFixed(2)}%', style: const TextStyle(fontSize: 11, color: _blue, fontWeight: FontWeight.bold))),
                       dense: true,
                       minVerticalPadding: 8,
                       trailing: PopupMenuButton<String>(
@@ -861,7 +861,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
               child: ListTile(
                 leading: const Icon(Icons.bookmark_outline, color: _blue),
                 title: Text(basket.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text('${basket.lines.length} stocks • ${basket.lines.fold<double>(0, (s, l) => s + l.weight).toStringAsFixed(1)}% allocated'),
+                subtitle: Text('${basket.lines.length} stocks • ${basket.lines.fold<double>(0, (s, l) => s + l.weight).toStringAsFixed(2)}% allocated'),
                 onTap: () => _openSaved(basket),
                 trailing: IconButton(onPressed: () => _deleteSaved(basket), icon: const Icon(Icons.delete_outline)),
               ),

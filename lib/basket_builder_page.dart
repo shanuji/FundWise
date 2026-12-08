@@ -604,11 +604,30 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
           'target_weight': line.weight,
         }).toList(),
       );
+      // When this draft came from a tradebook, seed the new basket with the
+      // imported open positions instead of saving target weights alone.
+      // These are opening-balance snapshots, not reconstructed tax lots.
+      var seededPositions = 0;
+      for (final position in _tradebookPositions.where((p) => p.netQuantity > 0)) {
+        await ledger.recordOpeningHolding(
+          basketId: id,
+          symbol: position.symbol,
+          exchange: 'NSE',
+          companyName: NseSymbolLookup.nameForSymbolSync(position.symbol) ?? position.symbol,
+          quantity: position.netQuantity.round(),
+          averageCost: position.averageCost,
+          acquiredAt: DateTime.now(),
+          isin: position.isin.isEmpty ? null : position.isin,
+        );
+        seededPositions++;
+      }
       if (!mounted) return;
       setState(() {
         _saved.insert(0, saved);
         _error = null;
-        _notice = 'Basket and target version saved to the local ledger.';
+        _notice = seededPositions > 0
+            ? 'Basket saved with $seededPositions imported opening positions. Re-importing into a new basket is separate; historical realised P&L and exact XIRR still need full transaction reconciliation.'
+            : 'Basket and target version saved to the local ledger.';
       });
       await _persistSaved();
       if (mounted) {

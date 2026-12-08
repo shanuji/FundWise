@@ -4,6 +4,8 @@ BasktIQ is an Android-first, local-first smallcase-style equity basket builder a
 
 ## Implemented foundation
 
+- Financial dashboard with invested cost, indicative market value, unrealised P&L and return summaries, plus per-basket breakdowns.
+- Shared wallet deposit and withdrawal controls with reserved-cash protection.
 - Multiple baskets with independently tracked holdings and cost basis.
 - One shared cash wallet, with reservations to prevent proposed plans from spending the same cash twice.
 - Versioned basket target allocations and basket archiving that preserves ledger history.
@@ -21,6 +23,7 @@ BasktIQ is an Android-first, local-first smallcase-style equity basket builder a
 - Holdings are isolated by basket; the same security may be held independently in more than one basket.
 - Cash is shared across baskets. Reservations are deducted from available cash.
 - Ledger holdings currently use aggregate weighted-average cost, not FIFO tax lots. The tradebook snapshot parser calculates FIFO estimates separately.
+- Saving a basket created from a tradebook seeds its current open positions as opening balances. It does not yet replay every historical trade into the basket ledger or reconcile realised P&L/XIRR.
 - Tradebook imports do not include broker charges unless the source file provides them; do not treat the snapshot P&L as a final tax or contract-note figure.
 - OCR output, ticker matches and prices must be checked before trading.
 - Yahoo Finance quotes are unofficial and may be delayed, unavailable or rate-limited. Verify prices in your broker app.

@@ -65,12 +65,12 @@ class RebalanceEngine {
     }
     final totalWeight =
         targets.fold<double>(0, (sum, item) => sum + item.targetWeight);
-    if ((totalWeight - 100).abs() > 0.05 ||
+    if ((totalWeight - 99).abs() > 0.05 ||
         targets.any((item) =>
             !item.targetWeight.isFinite ||
             item.targetWeight <= 0 ||
             item.targetWeight > 100)) {
-      throw ArgumentError('Target weights must total 100%.');
+      throw ArgumentError('Target weights must total 99%.');
     }
 
     final seen = <String>{};

@@ -50,6 +50,11 @@ android {
 
     buildTypes {
         release {
+            // ML Kit's Flutter plugin references optional script recognizers
+            // that are not bundled by the Latin-only OCR implementation.
+            // Keep release builds stable until optional-language R8 rules are maintained.
+            minifyEnabled false
+            shrinkResources false
             signingConfig signingConfigs.debug
         }
     }

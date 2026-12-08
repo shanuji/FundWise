@@ -304,6 +304,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
         name.dispose();
         weight.dispose();
         price.dispose();
+        quantity.dispose();
         return;
       }
       final line = _DraftLine(

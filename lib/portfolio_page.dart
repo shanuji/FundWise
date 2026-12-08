@@ -19,6 +19,8 @@ class _PortfolioPageState extends State<PortfolioPage> {
   final _ledger = BasktIqLedger.instance;
   final _priceProvider = YahooNsePriceProvider();
   List<Map<String, Object?>> _baskets = [];
+  double _wallet = 0;
+  double _available = 0;
   final Map<String, List<Map<String, Object?>>> _holdings = {};
   final Map<String, double> _prices = {};
   bool _loading = true;
@@ -41,6 +43,8 @@ class _PortfolioPageState extends State<PortfolioPage> {
   Future<void> _refresh() async {
     setState(() { _loading = true; _error = null; });
     try {
+      final wallet = await _ledger.sharedWalletBalance();
+      final available = await _ledger.availableSharedCash();
       final baskets = await _ledger.listBaskets();
       final holdings = <String, List<Map<String, Object?>>>{};
       final symbols = <String>{};
@@ -53,6 +57,8 @@ class _PortfolioPageState extends State<PortfolioPage> {
       if (mounted) {
         setState(() {
           _baskets = baskets;
+          _wallet = wallet;
+          _available = available;
           _holdings
             ..clear()
             ..addAll(holdings);
@@ -78,6 +84,62 @@ class _PortfolioPageState extends State<PortfolioPage> {
     }
   }
 
+  Future<void> _cashMovement(bool deposit) async {
+    final amount = TextEditingController();
+    final note = TextEditingController();
+    final form = GlobalKey<FormState>();
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(deposit ? 'Add shared cash' : 'Withdraw shared cash'),
+        content: Form(
+          key: form,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextFormField(
+              controller: amount,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Amount (₹)'),
+              validator: (value) {
+                final parsed = double.tryParse(value ?? '');
+                if (parsed == null || !parsed.isFinite || parsed <= 0) return 'Enter a valid amount';
+                if (!deposit && parsed > _available + 0.000001) return 'Exceeds available unreserved cash';
+                return null;
+              },
+            ),
+            const SizedBox(height: 8),
+            TextField(controller: note, decoration: const InputDecoration(labelText: 'Note (optional)')),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () {
+            if (form.currentState?.validate() ?? false) Navigator.pop(dialogContext, true);
+          }, child: const Text('Confirm')),
+        ],
+      ),
+    );
+    if (accepted == true) {
+      final amountValue = double.parse(amount.text) * (deposit ? 1 : -1);
+      try {
+        final id = DateTime.now().microsecondsSinceEpoch.toString();
+        await _ledger.recordCashMovement(
+          entryId: 'MANUAL-CASH-$id',
+          externalReference: 'MANUAL-CASH-$id',
+          amount: amountValue,
+          effectiveAt: DateTime.now(),
+          note: note.text.trim().isEmpty
+              ? (deposit ? 'Manual deposit' : 'Manual withdrawal')
+              : note.text.trim(),
+        );
+        await _refresh();
+      } catch (error) {
+        if (mounted) setState(() => _error = error.toString());
+      }
+    }
+    amount.dispose();
+    note.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     return RefreshIndicator(
@@ -90,6 +152,8 @@ class _PortfolioPageState extends State<PortfolioPage> {
           const Text('Performance and holdings, tracked basket by basket', style: TextStyle(color: Color(0xFF58738B))),
           const SizedBox(height: 18),
           _portfolioSummary(),
+          const SizedBox(height: 12),
+          _walletCard(),
           const SizedBox(height: 22),
           Row(children: [
             const Expanded(child: Text('Your baskets', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _ink))),
@@ -114,6 +178,27 @@ class _PortfolioPageState extends State<PortfolioPage> {
       ),
     );
   }
+
+  Widget _walletCard() => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('SHARED CASH WALLET', style: TextStyle(fontSize: 11, letterSpacing: 1.1, fontWeight: FontWeight.w800, color: Color(0xFF58738B))),
+        const SizedBox(height: 5),
+        Text(_money(_wallet), style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900, color: _ink)),
+        const SizedBox(height: 3),
+        Text('Available after reservations  ${_money(_available)}', style: const TextStyle(color: _green, fontWeight: FontWeight.w700, fontSize: 12)),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: FilledButton.icon(onPressed: () => _cashMovement(true), icon: const Icon(Icons.add), label: const Text('Deposit'))),
+          const SizedBox(width: 10),
+          Expanded(child: OutlinedButton.icon(onPressed: () => _cashMovement(false), icon: const Icon(Icons.south_west), label: const Text('Withdraw'))),
+        ]),
+        const SizedBox(height: 7),
+        const Text('One wallet is shared across baskets. Active plan reservations are deducted from available cash.', style: TextStyle(fontSize: 11, color: Color(0xFF58738B), height: 1.35)),
+      ]),
+    ),
+  );
 
   Widget _portfolioSummary() {
     double invested = 0;

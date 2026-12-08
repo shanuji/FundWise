@@ -12,19 +12,19 @@ Unless changed by the owner, the first release uses:
 - Local-first storage. Core features do not require an account or cloud connection.
 
 ## 2. Core navigation
-Overview — portfolio value, invested value, cash, P&L, basket summaries, quote freshness and attention items.
+Dashboard — overall portfolio value, invested capital, realised/unrealised P&L, returns, basket summaries, quote freshness, concentration and attention items.
 Baskets — separate named baskets, target constituents, weights, holdings, drift and minimum investment.
-Portfolio — consolidated view of all basket holdings, shared cash and transaction history.
+Portfolio — basket performance cards, consolidated holdings and transaction history. Do not foreground a shared-wallet card; retain cash accounting internally for reconciliation.
 Rebalance — calculate, review, approve and record actual fills.
 Activity — imports, reconciliation exceptions, corporate actions and audit history.
 Settings — theme, quote source, backup/restore, import preferences and privacy.
 
 ## 3. Basket lifecycle
 - Create manually, from OCR, or from a supported file.
-- OCR extracts candidate names, tickers and weights. Every row remains editable and unconfirmed until reviewed.
+- OCR extracts candidate names, tickers and weights from an uploaded screenshot. The user reviews the extracted constituent list before calculation. Each row shows target percentage and equivalent whole-share quantity; editing either recalculates the other.
 - In a rebalance screenshot, the current target is authoritative; a negative change does not mean delete the stock.
 - Partial screenshots update only identified constituents; unmentioned constituents retain prior targets. Full replacement requires separate confirmation.
-- Target weights must be positive and total 100% within a small rounding tolerance.
+- Target weights must be positive and total 99% within a small rounding tolerance; the remaining 1% is an intentional unallocated/cash buffer.
 - Keep target versions and effective dates. Editing targets must not rewrite historical transactions.
 - Archiving a basket must preserve its history.
 
@@ -40,7 +40,7 @@ Settings — theme, quote source, backup/restore, import preferences and privacy
 ## 5. Rebalancing
 Modes: Full rebalance (buys and sells), Buy-only (cash/new contribution), and Manual (user-edited quantities).
 Inputs distinguish new money, existing shared cash, intended basket value and optional cash reserve.
-Preview each security's current basket quantity, target weight/value, quote and timestamp, buy/sell/hold quantity, estimated value, post-trade weight, deviation and warnings.
+Preview each security's current basket quantity, target weight and equivalent target quantity, quote and timestamp, buy/sell/hold quantity, estimated value, post-trade weight, deviation and warnings. The review must include add, increase, reduce and full-exit cases.
 - Whole shares only for cash equities.
 - Never exceed available cash plus explicitly included new money and estimated sell proceeds.
 - Show estimated transaction costs separately and label them estimates.
@@ -55,7 +55,7 @@ Every quote stores source, fetched time, exchange timestamp if supplied, and sta
 Never label a quote live unless provider terms and returned metadata support it. Display stale prices conspicuously. Manual overrides require confirmation and an audit record. Failed refreshes must not replace valid prices with zero or older quotes. Verify provider coverage and licensing before production use.
 
 ## 7. Imports and reconciliation
-- Import Zerodha tradebook/contract-note files with a preview before commit.
+- Import Zerodha tradebook/contract-note files with a preview before commit. Reconstruct dated transactions from the selected investment start date, assign trades to a basket, update that basket's holdings automatically, and recompute realised/unrealised performance from the transaction history.
 - Detect duplicates by trade ID where possible and a stable composite key otherwise.
 - Show skipped, ambiguous, unsupported and invalid rows with counts and explanations; never silently discard them.
 - Match by ISIN first, then exchange and symbol. Ambiguous securities require user resolution.
@@ -66,7 +66,7 @@ Never label a quote live unless provider terms and returned metadata support it.
 ## 8. Accounting and performance
 - Maintain a transaction ledger; holdings derive from opening balances, buys, sells and verified corporate actions.
 - Keep brokerage, taxes and charges separate from gross trade value.
-- Show realised and unrealised P&L separately. Disclose FIFO use where applicable.
+- Show invested amount, current value, realised and unrealised P&L, absolute return, percentage return and XIRR separately. Disclose accounting method and data gaps. XIRR must use dated external cash flows and a current portfolio valuation.
 - Handle external cash flows correctly. Do not label a simple percentage change as XIRR.
 - Dividends, splits, bonus, rights, mergers and demergers are explicit events requiring reconciliation, not silent quantity edits.
 

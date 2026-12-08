@@ -85,7 +85,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(18, 20, 18, 32),
         children: [
-          const Text('Portfolio', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: _ink)),
+          const Text('Dashboard', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: _ink)),
           const SizedBox(height: 4),
           const Text('Performance and holdings, tracked basket by basket', style: TextStyle(color: Color(0xFF58738B))),
           const SizedBox(height: 18),

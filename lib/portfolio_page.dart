@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+
 import 'data/basktiq_ledger.dart';
+import 'market_data/yahoo_nse_price_provider.dart';
 
 const _ink = Color(0xFF0B1B35);
 const _blue = Color(0xFF126A91);
+const _green = Color(0xFF168A68);
+const _red = Color(0xFFCF4354);
 
 class PortfolioPage extends StatefulWidget {
   const PortfolioPage({super.key});
@@ -13,12 +17,14 @@ class PortfolioPage extends StatefulWidget {
 
 class _PortfolioPageState extends State<PortfolioPage> {
   final _ledger = BasktIqLedger.instance;
-  double _wallet = 0;
-  double _available = 0;
+  final _priceProvider = YahooNsePriceProvider();
   List<Map<String, Object?>> _baskets = [];
   final Map<String, List<Map<String, Object?>>> _holdings = {};
+  final Map<String, double> _prices = {};
   bool _loading = true;
+  bool _quotesLoading = false;
   String? _error;
+  DateTime? _quotesUpdatedAt;
 
   @override
   void initState() {
@@ -26,83 +32,50 @@ class _PortfolioPageState extends State<PortfolioPage> {
     _refresh();
   }
 
+  @override
+  void dispose() {
+    _priceProvider.close();
+    super.dispose();
+  }
+
   Future<void> _refresh() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final wallet = await _ledger.sharedWalletBalance();
-      final available = await _ledger.availableSharedCash();
       final baskets = await _ledger.listBaskets();
       final holdings = <String, List<Map<String, Object?>>>{};
+      final symbols = <String>{};
       for (final basket in baskets) {
         final id = basket['id'] as String;
-        holdings[id] = await _ledger.basketHoldings(id);
+        final lines = await _ledger.basketHoldings(id);
+        holdings[id] = lines;
+        symbols.addAll(lines.map((line) => line['symbol'].toString()));
       }
-      if (!mounted) return;
-      setState(() {
-        _wallet = wallet;
-        _available = available;
-        _baskets = baskets;
-        _holdings
-          ..clear()
-          ..addAll(holdings);
-        _loading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _baskets = baskets;
+          _holdings
+            ..clear()
+            ..addAll(holdings);
+          _loading = false;
+          _quotesLoading = true;
+        });
+      }
+      if (symbols.isNotEmpty) {
+        final quotes = await _priceProvider.fetchQuotes(symbols.toList());
+        if (!mounted) return;
+        setState(() {
+          for (final entry in quotes.entries) {
+            _prices[entry.key] = entry.value.price;
+          }
+          _quotesUpdatedAt = DateTime.now();
+          _quotesLoading = false;
+        });
+      } else if (mounted) {
+        setState(() => _quotesLoading = false);
+      }
     } catch (e) {
-      if (mounted) setState(() { _loading = false; _error = e.toString(); });
+      if (mounted) setState(() { _loading = false; _quotesLoading = false; _error = e.toString(); });
     }
-  }
-
-  Future<void> _cashMovement(bool deposit) async {
-    final amount = TextEditingController();
-    final note = TextEditingController();
-    final form = GlobalKey<FormState>();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(deposit ? 'Add shared cash' : 'Withdraw shared cash'),
-        content: Form(
-          key: form,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextFormField(
-              controller: amount,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(labelText: 'Amount (₹)'),
-              validator: (v) {
-                final n = double.tryParse(v ?? '');
-                if (n == null || !n.isFinite || n <= 0) return 'Enter a valid amount';
-                if (!deposit && n > _available + 0.000001) return 'Exceeds unreserved cash';
-                return null;
-              },
-            ),
-            const SizedBox(height: 10),
-            TextField(controller: note, decoration: const InputDecoration(labelText: 'Note (optional)')),
-          ]),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () {
-            if (form.currentState?.validate() ?? false) Navigator.pop(context, true);
-          }, child: const Text('Confirm')),
-        ],
-      ),
-    );
-    if (ok == true) {
-      final value = double.parse(amount.text) * (deposit ? 1 : -1);
-      try {
-        await _ledger.recordCashMovement(
-          entryId: 'CASH-${DateTime.now().microsecondsSinceEpoch}',
-          externalReference: 'MANUAL-CASH-${DateTime.now().microsecondsSinceEpoch}',
-          amount: value,
-          effectiveAt: DateTime.now(),
-          note: note.text.trim().isEmpty ? (deposit ? 'Manual deposit' : 'Manual withdrawal') : note.text.trim(),
-        );
-        await _refresh();
-      } catch (e) {
-        if (mounted) setState(() => _error = e.toString());
-      }
-    }
-    amount.dispose();
-    note.dispose();
   }
 
   @override
@@ -114,73 +87,152 @@ class _PortfolioPageState extends State<PortfolioPage> {
         children: [
           const Text('Portfolio', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: _ink)),
           const SizedBox(height: 4),
-          const Text('Your baskets and the shared cash wallet', style: TextStyle(color: Color(0xFF58738B))),
+          const Text('Performance and holdings, tracked basket by basket', style: TextStyle(color: Color(0xFF58738B))),
           const SizedBox(height: 18),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('SHARED CASH WALLET', style: TextStyle(fontSize: 11, letterSpacing: 1.2, fontWeight: FontWeight.w800, color: Color(0xFF58738B))),
-                const SizedBox(height: 8),
-                Text('₹${_wallet.toStringAsFixed(2)}', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: _ink)),
-                const SizedBox(height: 5),
-                Text('Available after reservations  ₹${_available.toStringAsFixed(2)}', style: const TextStyle(color: Color(0xFF168A68), fontWeight: FontWeight.w700)),
-                const SizedBox(height: 14),
-                Row(children: [
-                  Expanded(child: FilledButton.icon(onPressed: () => _cashMovement(true), icon: const Icon(Icons.add), label: const Text('Deposit'))),
-                  const SizedBox(width: 10),
-                  Expanded(child: OutlinedButton.icon(onPressed: () => _cashMovement(false), icon: const Icon(Icons.south_west), label: const Text('Withdraw'))),
-                ]),
-                const SizedBox(height: 8),
-                const Text('Cash is shared across baskets. Active plan reservations reduce the amount available for new purchases.', style: TextStyle(fontSize: 11, color: Color(0xFF58738B), height: 1.35)),
-              ]),
-            ),
-          ),
-          const SizedBox(height: 20),
+          _portfolioSummary(),
+          const SizedBox(height: 22),
           Row(children: [
             const Expanded(child: Text('Your baskets', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _ink))),
             Text('${_baskets.length}', style: const TextStyle(color: _blue, fontWeight: FontWeight.w800)),
             IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh_rounded)),
           ]),
           if (_loading) const Padding(padding: EdgeInsets.all(28), child: Center(child: CircularProgressIndicator())),
-          if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
+          if (_error != null) Text(_error!, style: const TextStyle(color: _red)),
           if (!_loading && _baskets.isEmpty)
             const Card(child: Padding(padding: EdgeInsets.all(20), child: Text('No baskets saved yet. Build and save your first basket to see it here.'))),
-          ..._baskets.map((basket) {
-            final id = basket['id'] as String;
-            final lines = _holdings[id] ?? const <Map<String, Object?>>[];
-            final count = basket['constituent_count'] ?? 0;
-            return Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              child: ExpansionTile(
-                leading: const CircleAvatar(backgroundColor: Color(0xFFDDF1FB), child: Icon(Icons.donut_small_rounded, color: _blue)),
-                title: Text(basket['name'] as String, style: const TextStyle(fontWeight: FontWeight.w800, color: _ink)),
-                subtitle: Text('$count target constituents • ${lines.length} holdings'),
-                children: [
-                  if (lines.isEmpty)
-                    const ListTile(title: Text('No shares recorded in this basket yet.'))
-                  else
-                    ...lines.map((line) => ListTile(
-                      dense: true,
-                      title: Text('${line['company_name']}'),
-                      subtitle: Text('${line['symbol']} • ${line['exchange']}'),
-                      trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                        Text('${line['quantity']} shares', style: const TextStyle(fontWeight: FontWeight.w800)),
-                        Text('Avg ₹${(line['average_cost'] as num).toStringAsFixed(2)}', style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
-                      ]),
-                    )),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
-                    child: Text('Target allocation: ${(basket['target_weight_total'] as num).toStringAsFixed(1)}%', style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
-                  ),
-                ],
-              ),
-            );
-          }),
+          ..._baskets.map(_basketCard),
           const SizedBox(height: 8),
-          const Text('Holdings are tracked independently inside each basket. This screen does not place orders or estimate market value without verified quotes.', style: TextStyle(fontSize: 11, color: Color(0xFF58738B), height: 1.4)),
+          Text(
+            _quotesLoading
+                ? 'Refreshing indicative quotes…'
+                : _quotesUpdatedAt == null
+                    ? 'No quote refresh has completed. Market value and profit are not estimated without prices.'
+                    : 'Prices from Yahoo Finance NSE (unofficial). Last checked ${TimeOfDay.fromDateTime(_quotesUpdatedAt!).format(context)}. Verify prices with your broker.',
+            style: const TextStyle(fontSize: 11, color: Color(0xFF58738B), height: 1.4),
+          ),
         ],
       ),
     );
   }
+
+  Widget _portfolioSummary() {
+    double invested = 0;
+    double? marketValue = 0;
+    for (final basket in _baskets) {
+      final lines = _holdings[basket['id']] ?? const <Map<String, Object?>>[];
+      for (final line in lines) {
+        final quantity = (line['quantity'] as num).toDouble();
+        final cost = (line['average_cost'] as num).toDouble();
+        invested += quantity * cost;
+        final price = _prices[line['symbol'].toString()];
+        if (price == null) {
+          marketValue = null;
+        } else if (marketValue != null) {
+          marketValue = marketValue! + quantity * price;
+        }
+      }
+    }
+    final pnl = marketValue == null ? null : marketValue - invested;
+    final pnlPercent = pnl == null || invested == 0 ? null : pnl / invested * 100;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('TOTAL PORTFOLIO', style: TextStyle(fontSize: 11, letterSpacing: 1.2, fontWeight: FontWeight.w800, color: Color(0xFF58738B))),
+          const SizedBox(height: 6),
+          Text(marketValue == null ? 'Value unavailable' : _money(marketValue), style: const TextStyle(fontSize: 29, fontWeight: FontWeight.w900, color: _ink)),
+          const SizedBox(height: 14),
+          Row(children: [
+            Expanded(child: _metric('Invested cost', _money(invested))),
+            Expanded(child: _metric('Unrealised P&L', pnl == null ? '—' : _money(pnl), color: pnl == null ? null : pnl >= 0 ? _green : _red)),
+          ]),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(child: _metric('Return', pnlPercent == null ? '—' : '${pnlPercent.toStringAsFixed(2)}%', color: pnlPercent == null ? null : pnlPercent >= 0 ? _green : _red)),
+            Expanded(child: _metric('Baskets', '${_baskets.length}')),
+          ]),
+          const SizedBox(height: 10),
+          const Text('Open-holdings cost and unrealised P&L only. Realised P&L, external cash-flow returns and XIRR will be shown after transaction-history reconciliation.', style: TextStyle(fontSize: 11, color: Color(0xFF58738B), height: 1.35)),
+        ]),
+      ),
+    );
+  }
+
+  Widget _basketCard(Map<String, Object?> basket) {
+    final id = basket['id'] as String;
+    final lines = _holdings[id] ?? const <Map<String, Object?>>[];
+    double invested = 0;
+    double market = 0;
+    var allPricesAvailable = true;
+    for (final line in lines) {
+      final quantity = (line['quantity'] as num).toDouble();
+      final cost = (line['average_cost'] as num).toDouble();
+      invested += quantity * cost;
+      final price = _prices[line['symbol'].toString()];
+      if (price == null) {
+        allPricesAvailable = false;
+      } else {
+        market += quantity * price;
+      }
+    }
+    final pnl = allPricesAvailable ? market - invested : null;
+    final percent = pnl == null || invested == 0 ? null : pnl / invested * 100;
+    final count = basket['constituent_count'] ?? 0;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: ExpansionTile(
+        tilePadding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        leading: const CircleAvatar(backgroundColor: Color(0xFFDDF1FB), child: Icon(Icons.donut_small_rounded, color: _blue)),
+        title: Text(basket['name'] as String, style: const TextStyle(fontWeight: FontWeight.w800, color: _ink)),
+        subtitle: Text('$count target constituents • ${lines.length} holdings'),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Expanded(child: _metric('Invested', _money(invested))),
+                Expanded(child: _metric('Current value', allPricesAvailable ? _money(market) : 'Price missing')),
+              ]),
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(child: _metric('Unrealised P&L', pnl == null ? '—' : _money(pnl), color: pnl == null ? null : pnl >= 0 ? _green : _red)),
+                Expanded(child: _metric('Return', percent == null ? '—' : '${percent.toStringAsFixed(2)}%', color: percent == null ? null : percent >= 0 ? _green : _red)),
+              ]),
+              const SizedBox(height: 10),
+              Text('XIRR: —  ·  Requires reconciled dated cash flows', style: TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+              const Divider(height: 22),
+              if (lines.isEmpty)
+                const Text('No shares recorded in this basket yet.')
+              else
+                ...lines.map((line) {
+                  final symbol = line['symbol'].toString();
+                  final quantity = (line['quantity'] as num).toInt();
+                  final price = _prices[symbol];
+                  final cost = (line['average_cost'] as num).toDouble();
+                  return ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('${line['company_name']}'),
+                    subtitle: Text('$symbol • ${quantity.toString()} shares • Avg ${_money(cost)}'),
+                    trailing: Text(price == null ? '—' : _money(price * quantity), style: const TextStyle(fontWeight: FontWeight.w800)),
+                  );
+                }),
+              Text('Target allocation: ${(basket['target_weight_total'] as num).toStringAsFixed(2)}%', style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+            ]),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _metric(String label, String value, {Color? color}) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label, style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+      const SizedBox(height: 3),
+      Text(value, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: color ?? _ink)),
+    ],
+  );
+
+  String _money(double value) => '₹${value.toStringAsFixed(2)}';
 }

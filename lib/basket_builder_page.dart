@@ -127,6 +127,12 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   double get _weightTotal =>
       _lines.fold<double>(0, (sum, line) => sum + line.weight);
 
+  int _draftQuantity(_DraftLine line) {
+    final budget = double.tryParse(_budgetController.text.trim()) ?? 0;
+    if (budget <= 0 || line.price <= 0) return 0;
+    return (budget * line.weight / 99 / line.price).round();
+  }
+
   Future<void> _editLine([int? index]) async {
     final old = index == null ? null : _lines[index];
     final symbol = TextEditingController(text: old?.symbol ?? '');
@@ -136,6 +142,40 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
         text: old == null ? '' : old.weight.toString());
     final price = TextEditingController(
         text: old == null || old.price == 0 ? '' : old.price.toString());
+    final budget = double.tryParse(_budgetController.text.trim()) ?? 0;
+    final quantity = TextEditingController(
+      text: old == null || old.price <= 0 || budget <= 0
+          ? ''
+          : (budget * old.weight / 99 / old.price).round().toString(),
+    );
+    var syncingFields = false;
+    void weightChanged(String value) {
+      if (syncingFields) return;
+      final w = double.tryParse(value);
+      final p = double.tryParse(price.text);
+      if (w == null || p == null || p <= 0 || budget <= 0) return;
+      syncingFields = true;
+      quantity.text = (budget * w / 99 / p).round().toString();
+      syncingFields = false;
+    }
+    void quantityChanged(String value) {
+      if (syncingFields) return;
+      final q = int.tryParse(value);
+      final p = double.tryParse(price.text);
+      if (q == null || p == null || p <= 0 || budget <= 0) return;
+      syncingFields = true;
+      weight.text = (q * p / budget * 99).toStringAsFixed(2);
+      syncingFields = false;
+    }
+    void priceChanged(String value) {
+      if (syncingFields) return;
+      final p = double.tryParse(value);
+      final w = double.tryParse(weight.text);
+      if (p == null || p <= 0 || w == null || budget <= 0) return;
+      syncingFields = true;
+      quantity.text = (budget * w / 99 / p).round().toString();
+      syncingFields = false;
+    }
     final form = GlobalKey<FormState>();
 
     final accepted = await showDialog<bool>(
@@ -200,6 +240,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                   controller: weight,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(labelText: 'Target weight (%)'),
+                  onChanged: weightChanged,
                   validator: (v) {
                     final n = double.tryParse(v ?? '');
                     return n == null || !n.isFinite || n <= 0 || n > 100
@@ -208,9 +249,20 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                   },
                 ),
                 TextFormField(
+                  controller: quantity,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Estimated shares (whole quantity)'),
+                  onChanged: quantityChanged,
+                  validator: (v) {
+                    final n = int.tryParse(v ?? '');
+                    return n == null || n < 0 ? 'Enter a valid whole-share quantity' : null;
+                  },
+                ),
+                TextFormField(
                   controller: price,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(labelText: 'Current share price (₹)'),
+                  onChanged: priceChanged,
                   validator: (v) {
                     final n = double.tryParse(v ?? '');
                     return n == null || !n.isFinite || n <= 0
@@ -275,6 +327,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     name.dispose();
     weight.dispose();
     price.dispose();
+    quantity.dispose();
   }
 
   Future<void> _refreshPrices() async {
@@ -766,7 +819,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                     final line = _lines[index];
                     return ListTile(
                       title: Text(line.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, color: _navy, fontSize: 14)),
-                      subtitle: Text(line.price > 0 ? '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  ₹${line.price.toStringAsFixed(2)}' : '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  Price needed', style: TextStyle(color: line.price > 0 && line.symbol.isNotEmpty ? const Color(0xFF58738B) : _red, fontSize: 12)),
+                      subtitle: Text(line.price > 0 ? '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  ${_draftQuantity(line)} shares  •  ₹${line.price.toStringAsFixed(2)}' : '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  Price needed', style: TextStyle(color: line.price > 0 && line.symbol.isNotEmpty ? const Color(0xFF58738B) : _red, fontSize: 12)),
                       leading: CircleAvatar(radius: 23, backgroundColor: const Color(0xFFDDF1FB), child: Text('${line.weight.toStringAsFixed(2)}%', style: const TextStyle(fontSize: 11, color: _blue, fontWeight: FontWeight.bold))),
                       dense: true,
                       minVerticalPadding: 8,

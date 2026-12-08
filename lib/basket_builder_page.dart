@@ -613,7 +613,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
           basketId: id,
           symbol: position.symbol,
           exchange: 'NSE',
-          companyName: NseSymbolLookup.nameForSymbolSync(position.symbol) ?? position.symbol,
+          companyName: await NseSymbolLookup.nameForSymbol(position.symbol) ?? position.symbol,
           quantity: position.netQuantity.round(),
           averageCost: position.averageCost,
           acquiredAt: DateTime.now(),

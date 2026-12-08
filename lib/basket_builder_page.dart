@@ -490,8 +490,8 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       setState(() { _error = 'Duplicate NSE symbols found. Keep each stock only once.'; _allocation = null; });
       return;
     }
-    if ((_weightTotal - 100).abs() > 0.05) {
-      setState(() { _error = 'Target weights currently total ${_weightTotal.toStringAsFixed(2)}%. They must total 100%.'; _allocation = null; });
+    if ((_weightTotal - 99).abs() > 0.05) {
+      setState(() { _error = 'Target weights currently total ${_weightTotal.toStringAsFixed(2)}%. They must total 99%.'; _allocation = null; });
       return;
     }
     try {
@@ -511,8 +511,8 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   }
 
   Future<void> _saveBasket() async {
-    if (_lines.isEmpty || (_weightTotal - 100).abs() > 0.05) {
-      setState(() => _error = 'Add constituents whose target weights total 100% before saving.');
+    if (_lines.isEmpty || (_weightTotal - 99).abs() > 0.05) {
+      setState(() => _error = 'Add constituents whose target weights total 99% before saving.');
       return;
     }
     if (_lines.any((line) => line.symbol.trim().isEmpty) ||
@@ -610,7 +610,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     if (_lines.isNotEmpty &&
         _lines.every((line) => line.symbol.trim().isNotEmpty &&
             line.price.isFinite && line.price > 0) &&
-        (_weightTotal - 100).abs() <= 0.05) {
+        (_weightTotal - 99).abs() <= 0.05) {
       try {
         minimumForAllStocks = _optimizer.theoreticalMinimum(
           constituents: _lines.map((line) => BasketConstituent(

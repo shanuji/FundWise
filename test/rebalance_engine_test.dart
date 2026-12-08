@@ -5,8 +5,8 @@ import 'package:basktiq/rebalance_engine.dart';
 void main() {
   const engine = RebalanceEngine();
   const targets = [
-    BasketConstituent(symbol: 'AAA', name: 'Alpha', targetWeight: 50),
-    BasketConstituent(symbol: 'BBB', name: 'Beta', targetWeight: 50),
+    BasketConstituent(symbol: 'AAA', name: 'Alpha', targetWeight: 49.5),
+    BasketConstituent(symbol: 'BBB', name: 'Beta', targetWeight: 49.5),
   ];
   const prices = {'AAA': 100.0, 'BBB': 100.0};
 
@@ -44,7 +44,7 @@ void main() {
   test('full rebalance liquidates holdings removed from the target', () {
     final plan = engine.calculate(
       targets: const [
-        BasketConstituent(symbol: 'BBB', name: 'Beta', targetWeight: 100),
+        BasketConstituent(symbol: 'BBB', name: 'Beta', targetWeight: 99),
       ],
       currentQuantities: const {'AAA': 4},
       prices: const {'AAA': 100.0, 'BBB': 100.0},

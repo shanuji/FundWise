@@ -5,9 +5,9 @@ import 'package:basktiq/basket_optimizer.dart';
 void main() {
   const optimizer = BasketOptimizer();
   final constituents = [
-    BasketConstituent(symbol: 'AAA', name: 'Alpha', targetWeight: 50),
-    BasketConstituent(symbol: 'BBB', name: 'Beta', targetWeight: 30),
-    BasketConstituent(symbol: 'CCC', name: 'Gamma', targetWeight: 20),
+    BasketConstituent(symbol: 'AAA', name: 'Alpha', targetWeight: 49.5),
+    BasketConstituent(symbol: 'BBB', name: 'Beta', targetWeight: 29.7),
+    BasketConstituent(symbol: 'CCC', name: 'Gamma', targetWeight: 19.8),
   ];
   final prices = {'AAA': 100.0, 'BBB': 150.0, 'CCC': 200.0};
 

@@ -21,10 +21,10 @@ void main() {
     await tester.pumpWidget(const BasktIQApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('BasktIQ'), findsOneWidget);
-    expect(find.text('Build smarter stock baskets'), findsOneWidget);
-    expect(find.text('Create a basket'), findsOneWidget);
     expect(find.text('Dashboard'), findsOneWidget);
+    expect(find.text('Your portfolio at a glance'), findsOneWidget);
+    expect(find.text('TOTAL PORTFOLIO'), findsOneWidget);
+    expect(find.text('Build basket'), findsOneWidget);
     expect(find.text('Build basket'), findsOneWidget);
   });
 }

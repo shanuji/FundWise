@@ -92,9 +92,8 @@ class _BasktIQShellState extends State<BasktIQShell> {
         child: SafeArea(
           bottom: true,
           child: switch (_tab) {
-            0 => _Dashboard(onCreate: () => setState(() => _tab = 1)),
+            0 => const PortfolioPage(),
             1 => const BasketBuilderPage(),
-            2 => const PortfolioPage(),
             _ => const RebalancePage(),
           },
         ),
@@ -103,10 +102,9 @@ class _BasktIQShellState extends State<BasktIQShell> {
         selectedIndex: _tab,
         onDestinationSelected: (value) => setState(() => _tab = value),
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.dashboard_rounded), label: 'Overview'),
+          NavigationDestination(icon: Icon(Icons.dashboard_rounded), label: 'Dashboard'),
           NavigationDestination(icon: Icon(Icons.add_chart_rounded), label: 'Build basket'),
-          NavigationDestination(icon: Icon(Icons.account_balance_wallet_rounded), label: 'Portfolio'),
-          NavigationDestination(icon: Icon(Icons.sync_alt_rounded), label: 'Rebalance'),
+            NavigationDestination(icon: Icon(Icons.sync_alt_rounded), label: 'Rebalance'),
         ],
       ),
     );

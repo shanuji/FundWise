@@ -86,7 +86,7 @@ class TradePerformanceEngine {
         } else {
           book.addAll(movedLots);
         }
-        flows.add((date: date, amount: -(quantity * price));
+        flows.add((date: date, amount: -(quantity * price)));
       } else {
         var remaining = quantity;
         var cost = 0.0;

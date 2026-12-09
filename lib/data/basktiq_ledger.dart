@@ -463,7 +463,7 @@ class BasktIqLedger {
       if (await temporaryFile.exists()) await temporaryFile.delete();
       rethrow;
     }
-    await candidate.close();
+    await candidate!.close();
 
     await db.execute('PRAGMA wal_checkpoint(FULL)');
     await db.close();

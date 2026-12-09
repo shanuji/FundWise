@@ -442,15 +442,38 @@ class BasktIqLedger {
   Future<void> restoreDatabaseBytes(Uint8List bytes) async {
     final db = await database;
     final databasePath = db.path;
+    final temporaryPath = '$databasePath.restore.tmp';
+    final temporaryFile = File(temporaryPath);
+    if (await temporaryFile.exists()) await temporaryFile.delete();
+    await temporaryFile.writeAsBytes(bytes, flush: true);
+
+    // Validate the incoming SQLite file before touching the current database.
+    Database? candidate;
+    try {
+      candidate = await openDatabase(temporaryPath, readOnly: true);
+      final tables = await candidate.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table'");
+      final names = tables.map((row) => row['name']).toSet();
+      if (!names.contains('baskets') || !names.contains('ledger_transactions') ||
+          !names.contains('basket_holdings')) {
+        throw const FormatException('Backup database is missing required BasktIQ tables.');
+      }
+    } catch (_) {
+      if (candidate != null) await candidate.close();
+      if (await temporaryFile.exists()) await temporaryFile.delete();
+      rethrow;
+    }
+    await candidate.close();
+
+    await db.execute('PRAGMA wal_checkpoint(FULL)');
     await db.close();
     _database = null;
-    final file = File(databasePath);
     final wal = File('$databasePath-wal');
     final shm = File('$databasePath-shm');
     if (await wal.exists()) await wal.delete();
     if (await shm.exists()) await shm.delete();
-    await file.writeAsBytes(bytes, flush: true);
-    // Re-open now so an invalid/incompatible backup fails during restore.
+    if (await File(databasePath).exists()) await File(databasePath).delete();
+    await temporaryFile.rename(databasePath);
     await database;
   }
 

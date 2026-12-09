@@ -208,6 +208,22 @@ class _RebalancePageState extends State<RebalancePage> {
     }
   }
 
+
+  int? _targetQuantity(Map<String, Object?> row) {
+    var total = double.tryParse(_cash.text.trim()) ?? 0;
+    for (final holding in _holdings) {
+      final symbol = (holding['symbol'] as String).toUpperCase();
+      final price = double.tryParse(_prices[symbol]?.text.trim() ?? '');
+      if (price == null || price <= 0) return null;
+      total += (holding['quantity'] as num).toDouble() * price;
+    }
+    final symbol = (row['symbol'] as String).toUpperCase();
+    final price = double.tryParse(_prices[symbol]?.text.trim() ?? '');
+    if (price == null || price <= 0 || total <= 0) return null;
+    final weight = (row['target_weight'] as num).toDouble();
+    return (total * weight / 99 / price).floor();
+  }
+
   String _rupees(double v) => '₹${v.toStringAsFixed(2)}';
 
   @override
@@ -252,6 +268,35 @@ class _RebalancePageState extends State<RebalancePage> {
               decoration: const InputDecoration(labelText: 'Additional cash (₹)', helperText: 'This is cash allocated to this proposal, not an automatic wallet withdrawal.'),
               onChanged: (_) => setState(() => _plan = null),
             ),
+            const SizedBox(height: 16),
+            const Text('Target weights and quantities', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _navy)),
+            const SizedBox(height: 6),
+            ..._targets.asMap().entries.map((entry) {
+              final row = entry.value;
+              final symbol = row['symbol'] as String;
+              final quantity = _targetQuantity(row);
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(children: [
+                  Expanded(flex: 5, child: Text('${row['company_name']}\\n$symbol', style: const TextStyle(fontWeight: FontWeight.w700, color: _navy))),
+                  SizedBox(width: 88, child: TextFormField(
+                    key: ValueKey('weight-$symbol-${row['target_weight']}'),
+                    initialValue: (row['target_weight'] as num).toStringAsFixed(2),
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(suffixText: '%', isDense: true),
+                    onChanged: (value) {
+                      final weight = double.tryParse(value);
+                      if (weight == null || weight <= 0 || weight > 99) return;
+                      setState(() { row['target_weight'] = weight; _plan = null; });
+                    },
+                  )),
+                  const SizedBox(width: 10),
+                  Expanded(flex: 3, child: Text(quantity == null ? '— shares' : '$quantity shares', textAlign: TextAlign.end, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _blue))),
+                ]),
+              );
+            }),
+            const SizedBox(height: 4),
+            Text('Target total: ${_targets.fold<double>(0, (sum, row) => sum + (row['target_weight'] as num).toDouble()).toStringAsFixed(2)}%', style: const TextStyle(fontWeight: FontWeight.w800, color: _blue)),
             const SizedBox(height: 16),
             const Text('Prices for calculation', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _navy)),
             const SizedBox(height: 4),

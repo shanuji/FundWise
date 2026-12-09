@@ -48,6 +48,25 @@ void main() {
     expect(imported.skippedRowDetails.single, contains('Trades row 3: invalid trade date'));
   });
 
+
+  test('keeps the same symbol separate across NSE and BSE', () {
+    final book = Excel.createExcel();
+    final sheet = book['Trades'];
+    _appendRow(sheet, ['Symbol', 'ISIN', 'Trade Date', 'Exchange', 'Segment', 'Trade Type', 'Quantity', 'Price', 'Trade ID']);
+    _appendRow(sheet, ['ABC', 'INE000A01000', '2026-01-01', 'NSE', 'EQ', 'buy', 10, 100, 'N1']);
+    _appendRow(sheet, ['ABC', 'INE000A01000', '2026-01-02', 'NSE', 'EQ', 'sell', 3, 110, 'N2']);
+    _appendRow(sheet, ['ABC', 'INE000A01000', '2026-01-01', 'BSE', 'EQ', 'buy', 4, 105, 'B1']);
+
+    final imported = TradebookImport.parseXlsx(Uint8List.fromList(book.encode()!));
+    expect(imported.positions, hasLength(2));
+    final nse = imported.positions.singleWhere((p) => p.exchange == 'NSE');
+    final bse = imported.positions.singleWhere((p) => p.exchange == 'BSE');
+    expect(nse.netQuantity, 7);
+    expect(nse.realisedPnl, 30);
+    expect(bse.netQuantity, 4);
+    expect(bse.averageCost, 105);
+  });
+
   test('rejects workbooks without tradebook headers', () {
     final book = Excel.createExcel();
     _appendRow(book['Sheet1'], ['Name', 'Value']);

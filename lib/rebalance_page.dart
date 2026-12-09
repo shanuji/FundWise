@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
 import 'basket_models.dart';
 import 'data/basktiq_ledger.dart';
 import 'rebalance_engine.dart';
 import 'market_data/yahoo_nse_price_provider.dart';
+import 'nse_symbol_lookup.dart';
 
 const _navy = Color(0xFF0B1B35);
 const _blue = Color(0xFF126A91);
@@ -107,6 +110,64 @@ class _RebalancePageState extends State<RebalancePage> {
     }
   }
 
+
+  Future<void> _importTargetScreenshot() async {
+    setState(() { _loading = true; _error = null; _note = 'Reading target weights from screenshot…'; _plan = null; });
+    try {
+      final picked = await FilePicker.platform.pickFiles(type: FileType.image);
+      if (picked == null || picked.files.single.path == null) {
+        if (mounted) setState(() => _loading = false);
+        return;
+      }
+      final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
+      try {
+        final image = InputImage.fromFilePath(picked.files.single.path!);
+        final result = await recognizer.processImage(image);
+        final lines = <TextLine>[for (final block in result.blocks) ...block.lines]
+          ..sort((a, b) => a.boundingBox.center.dy.compareTo(b.boundingBox.center.dy));
+        final pattern = RegExp(r'([0-9]{1,3}(?:[.,][0-9]+)?)\\s*%');
+        final extracted = <Map<String, Object?>>[];
+        final seen = <String>{};
+        for (final line in lines) {
+          final match = pattern.firstMatch(line.text);
+          if (match == null) continue;
+          final weight = double.tryParse(match.group(1)!.replaceAll(',', '.'));
+          if (weight == null || weight <= 0 || weight > 100) continue;
+          var company = line.text.substring(0, match.start).trim();
+          company = company.replaceAll(RegExp(r'^[^A-Za-z0-9]+'), '').trim();
+          if (company.length < 3) continue;
+          final symbol = NseSymbolLookup.knownSymbol(company) ?? await NseSymbolLookup.resolve(company);
+          if (symbol == null || !seen.add(symbol)) continue;
+          extracted.add({'symbol': symbol, 'company_name': company, 'target_weight': weight});
+        }
+        if (!mounted) return;
+        if (extracted.isEmpty) {
+          setState(() { _loading = false; _error = 'No stock rows with readable percentage weights were found. Try a clearer constituent table screenshot.'; });
+          return;
+        }
+        final holdings = await _ledger.basketHoldings(_basketId!);
+        final symbols = <String>{
+          ...extracted.map((r) => r['symbol'] as String),
+          ...holdings.map((r) => (r['symbol'] as String).toUpperCase()),
+        };
+        for (final symbol in symbols) {
+          _prices.putIfAbsent(symbol, () => TextEditingController());
+        }
+        setState(() {
+          _targets = extracted;
+          _holdings = holdings;
+          _loading = false;
+          _plan = null;
+          _note = 'Read ${extracted.length} constituents. Review the names and percentages below, verify prices, then calculate the buy/sell proposal.';
+        });
+      } finally {
+        await recognizer.close();
+      }
+    } catch (e) {
+      if (mounted) setState(() { _loading = false; _error = 'Screenshot import failed: $e'; });
+    }
+  }
+
   void _calculate() {
     try {
       final targetLines = _targets.map((row) => BasketConstituent(
@@ -168,6 +229,12 @@ class _RebalancePageState extends State<RebalancePage> {
               decoration: const InputDecoration(labelText: 'Basket'),
               items: _baskets.map((b) => DropdownMenuItem(value: b['id'] as String, child: Text(b['name'] as String))).toList(),
               onChanged: (id) async { if (id == null) return; setState(() => _basketId = id); await _loadBasket(id); },
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: _loading ? null : _importTargetScreenshot,
+              icon: const Icon(Icons.image_search_rounded),
+              label: const Text('Upload target-weight screenshot'),
             ),
             const SizedBox(height: 12),
             SegmentedButton<RebalanceMode>(

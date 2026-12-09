@@ -226,6 +226,42 @@ class _RebalancePageState extends State<RebalancePage> {
     return (total * weight / 99 / price).floor();
   }
 
+  Future<void> _saveTargetWeights() async {
+    if (_basketId == null || _targets.isEmpty) return;
+    final total = _targets.fold<double>(
+      0, (sum, row) => sum + (row['target_weight'] as num).toDouble());
+    if ((total - 99).abs() > 0.05) {
+      setState(() => _error = 'Target weights must total 99%. Current total: ${total.toStringAsFixed(2)}%.');
+      return;
+    }
+    setState(() { _loading = true; _error = null; });
+    try {
+      for (final row in _targets) {
+        await _ledger.upsertSecurity(
+          symbol: (row['symbol'] as String).toUpperCase(),
+          exchange: 'NSE',
+          companyName: (row['company_name'] as String?) ?? (row['symbol'] as String),
+        );
+      }
+      final version = await _ledger.saveBasketTargets(
+        basketId: _basketId!,
+        targets: _targets.map((row) => <String, Object?>{
+          'symbol': (row['symbol'] as String).toUpperCase(),
+          'exchange': 'NSE',
+          'target_weight': (row['target_weight'] as num).toDouble(),
+        }).toList(),
+        effectiveAt: DateTime.now(),
+      );
+      await _loadBasket(_basketId!);
+      if (mounted) setState(() {
+        _loading = false;
+        _note = 'Saved target allocation as version $version. Existing versions are retained.';
+      });
+    } catch (error) {
+      if (mounted) setState(() { _loading = false; _error = 'Could not save target allocation: $error'; });
+    }
+  }
+
   double _targetPortfolioValue() {
     var total = double.tryParse(_cash.text.trim()) ?? 0;
     for (final holding in _holdings) {
@@ -376,7 +412,19 @@ class _RebalancePageState extends State<RebalancePage> {
             const SizedBox(height: 8),
             OutlinedButton.icon(onPressed: _loading ? null : _refreshQuotes, icon: const Icon(Icons.refresh_rounded), label: const Text('Fetch indicative quotes')),
             const SizedBox(height: 8),
-            FilledButton.icon(onPressed: _targets.isEmpty ? null : _calculate, icon: const Icon(Icons.calculate_rounded), label: const Text('Calculate proposal')),
+            Row(children: [
+              Expanded(child: OutlinedButton.icon(
+                onPressed: _loading || _targets.isEmpty ? null : _saveTargetWeights,
+                icon: const Icon(Icons.save_outlined),
+                label: const Text('Save targets'),
+              )),
+              const SizedBox(width: 10),
+              Expanded(child: FilledButton.icon(
+                onPressed: _targets.isEmpty ? null : _calculate,
+                icon: const Icon(Icons.calculate_rounded),
+                label: const Text('Calculate'),
+              )),
+            ]),
           ],
           if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_error!, style: const TextStyle(color: _red))),
           if (_note != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_note!, style: const TextStyle(color: Color(0xFF58738B), fontSize: 12))),

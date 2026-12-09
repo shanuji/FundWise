@@ -149,11 +149,9 @@ class _PortfolioPageState extends State<PortfolioPage> {
         children: [
           const Text('Dashboard', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: _ink)),
           const SizedBox(height: 4),
-          const Text('Performance and holdings, tracked basket by basket', style: TextStyle(color: Color(0xFF58738B))),
+          const Text('Your portfolio at a glance', style: TextStyle(color: Color(0xFF58738B))),
           const SizedBox(height: 18),
           _portfolioSummary(),
-          const SizedBox(height: 12),
-          _walletCard(),
           const SizedBox(height: 22),
           Row(children: [
             const Expanded(child: Text('Your baskets', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _ink))),
@@ -179,7 +177,9 @@ class _PortfolioPageState extends State<PortfolioPage> {
     );
   }
 
-  Widget _walletCard() => Card(
+  Widget _walletCard() => const SizedBox.shrink();
+
+  /* Widget _legacyWalletCard() => Card(
     child: Padding(
       padding: const EdgeInsets.all(16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -199,6 +199,8 @@ class _PortfolioPageState extends State<PortfolioPage> {
       ]),
     ),
   );
+
+  */
 
   Widget _portfolioSummary() {
     double invested = 0;

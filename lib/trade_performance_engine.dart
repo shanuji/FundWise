@@ -73,6 +73,9 @@ class TradePerformanceEngine {
         // A basket-only calculation sees the OUT row without its destination
         // row. The portfolio calculation sees both and carries exact lots.
         pendingTransfers[transferKey] = movedLots;
+        // Treat a transfer as a basket-level outflow, not a portfolio cash
+        // event. The matching IN below cancels it in portfolio XIRR.
+        flows.add((date: date, amount: quantity * price));
       } else if (side == 'TRANSFER_IN') {
         final transferKey = (row['id'] as String).replaceFirst(RegExp(r'-IN$'), '');
         final movedLots = pendingTransfers.remove(transferKey);
@@ -83,6 +86,7 @@ class TradePerformanceEngine {
         } else {
           book.addAll(movedLots);
         }
+        flows.add((date: date, amount: -(quantity * price));
       } else {
         var remaining = quantity;
         var cost = 0.0;

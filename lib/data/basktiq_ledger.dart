@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -375,6 +378,67 @@ class BasktIqLedger {
       await _assertAllocationInvariant(txn, key[0], key[1]);
       return true;
     });
+  }
+
+  /// Sets selected-basket quantities and average costs to the net positions
+  /// calculated from a complete uploaded tradebook. Symbols absent from the
+  /// file are left untouched; negative net positions are rejected.
+  Future<void> reconcileBasketPositions({
+    required String basketId,
+    required List<Map<String, Object?>> positions,
+  }) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await _requireBasket(txn, basketId);
+      for (final row in positions) {
+        final symbol = (row['symbol'] as String).trim().toUpperCase();
+        final exchange = ((row['exchange'] as String?) ?? 'NSE').trim().toUpperCase();
+        final quantity = (row['quantity'] as num).toInt();
+        final averageCost = (row['average_cost'] as num).toDouble();
+        final companyName = (row['company_name'] as String?) ?? symbol;
+        if (symbol.isEmpty || quantity < 0 ||
+            !averageCost.isFinite || averageCost < 0) {
+          throw ArgumentError('Invalid reconciled position for $symbol.');
+        }
+        await txn.insert('securities', {
+          'symbol': symbol,
+          'exchange': exchange,
+          'company_name': companyName,
+          'isin': row['isin'],
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        await txn.insert('basket_holdings', {
+          'basket_id': basketId,
+          'symbol': symbol,
+          'exchange': exchange,
+          'quantity': quantity,
+          'average_cost': quantity == 0 ? 0.0 : averageCost,
+          'excluded_from_target': 0,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
+
+  /// Exports the SQLite ledger file for an app-level backup envelope.
+  Future<Uint8List> exportDatabaseBytes() async {
+    final db = await database;
+    await db.execute('PRAGMA wal_checkpoint(FULL)');
+    return File(db.path).readAsBytes();
+  }
+
+  /// Replaces the local ledger database with a previously exported database.
+  Future<void> restoreDatabaseBytes(Uint8List bytes) async {
+    final db = await database;
+    final databasePath = db.path;
+    await db.close();
+    _database = null;
+    final file = File(databasePath);
+    final wal = File('$databasePath-wal');
+    final shm = File('$databasePath-shm');
+    if (await wal.exists()) await wal.delete();
+    if (await shm.exists()) await shm.delete();
+    await file.writeAsBytes(bytes, flush: true);
+    // Re-open now so an invalid/incompatible backup fails during restore.
+    await database;
   }
 
   Future<List<Map<String, Object?>>> basketTransactions(String basketId) async {

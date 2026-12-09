@@ -94,6 +94,82 @@ class _PortfolioPageState extends State<PortfolioPage> {
     }
   }
 
+  Future<void> _reassignShares({
+    required String toBasketId,
+    required String toBasketName,
+    required String symbol,
+  }) async {
+    final sources = _baskets.where((basket) =>
+        basket['id'] != toBasketId &&
+        (_holdings[basket['id']] ?? const []).any((row) =>
+            row['symbol'].toString().toUpperCase() == symbol.toUpperCase() &&
+            (row['quantity'] as num).toInt() > 0)).toList();
+    if (sources.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No other basket currently holds $symbol.')),
+      );
+      return;
+    }
+    String sourceId = sources.first['id'] as String;
+    final quantity = TextEditingController();
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(builder: (context, update) =>
+        AlertDialog(
+          title: Text('Move $symbol into $toBasketName'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            DropdownButtonFormField<String>(
+              value: sourceId,
+              decoration: const InputDecoration(labelText: 'Move shares from'),
+              items: sources.map((basket) => DropdownMenuItem(
+                value: basket['id'] as String,
+                child: Text(basket['name'] as String),
+              )).toList(),
+              onChanged: (value) { if (value != null) update(() => sourceId = value); },
+            ),
+            TextField(
+              controller: quantity,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                labelText: 'Quantity to move',
+                helperText: 'Available: ${(_holdings[sourceId] ?? const []).firstWhere((row) => row['symbol'].toString().toUpperCase() == symbol.toUpperCase())['quantity']} shares',
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text('This is an internal basket reassignment. It does not create a market buy/sell or change cash.', style: TextStyle(fontSize: 12)),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Move shares')),
+          ],
+        )),
+    );
+    final qty = int.tryParse(quantity.text.trim());
+    quantity.dispose();
+    if (accepted != true) return;
+    final source = (_holdings[sourceId] ?? const []).firstWhere(
+      (row) => row['symbol'].toString().toUpperCase() == symbol.toUpperCase());
+    final available = (source['quantity'] as num).toInt();
+    if (qty == null || qty <= 0 || qty > available) {
+      if (mounted) setState(() => _error = 'Enter a whole-share quantity from 1 to $available.');
+      return;
+    }
+    try {
+      await _ledger.transferAllocation(
+        transferId: 'MOVE-${DateTime.now().microsecondsSinceEpoch}',
+        fromBasketId: sourceId,
+        toBasketId: toBasketId,
+        symbol: symbol,
+        exchange: 'NSE',
+        quantity: qty,
+        transferredAt: DateTime.now(),
+      );
+      await _refresh();
+    } catch (error) {
+      if (mounted) setState(() => _error = 'Could not reassign $symbol: $error');
+    }
+  }
+
   Future<void> _importIntoBasket(String basketId, String basketName) async {
     try {
       final picked = await FilePicker.platform.pickFiles(
@@ -397,7 +473,14 @@ class _PortfolioPageState extends State<PortfolioPage> {
                     contentPadding: EdgeInsets.zero,
                     title: Text('${line['company_name']}'),
                     subtitle: Text('$symbol • ${quantity.toString()} shares • Avg ${_money(cost)}'),
-                    trailing: Text(price == null ? '—' : _money(price * quantity), style: const TextStyle(fontWeight: FontWeight.w800)),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Text(price == null ? '—' : _money(price * quantity), style: const TextStyle(fontWeight: FontWeight.w800)),
+                      IconButton(
+                        tooltip: 'Move shares from another basket',
+                        onPressed: () => _reassignShares(toBasketId: id, toBasketName: basket['name'] as String, symbol: symbol),
+                        icon: const Icon(Icons.swap_horiz_rounded, color: _blue),
+                      ),
+                    ]),
                   );
                 }),
               Text('Target allocation: ${(basket['target_weight_total'] as num).toStringAsFixed(2)}%', style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),

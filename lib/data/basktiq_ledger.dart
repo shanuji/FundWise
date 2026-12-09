@@ -380,6 +380,19 @@ class BasktIqLedger {
     });
   }
 
+  /// Clears only the selected basket's holdings and transaction history
+  /// before replacing them with a complete broker tradebook.
+  Future<void> resetBasketForTradebookImport(String basketId) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await _requireBasket(txn, basketId);
+      await txn.delete('ledger_transactions',
+          where: 'basket_id = ?', whereArgs: [basketId]);
+      await txn.delete('basket_holdings',
+          where: 'basket_id = ?', whereArgs: [basketId]);
+    });
+  }
+
   /// Sets selected-basket quantities and average costs to the net positions
   /// calculated from a complete uploaded tradebook. Symbols absent from the
   /// file are left untouched; negative net positions are rejected.

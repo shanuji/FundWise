@@ -1,4 +1,8 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:file_picker/file_picker.dart';
 
 import 'data/basktiq_ledger.dart';
@@ -248,6 +252,67 @@ class _PortfolioPageState extends State<PortfolioPage> {
     }
   }
 
+  Future<void> _backupData() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final dbBytes = await _ledger.exportDatabaseBytes();
+      final envelope = <String, Object?>{
+        'format': 'basktiq-backup',
+        'version': 1,
+        'created_at': DateTime.now().toUtc().toIso8601String(),
+        'database_base64': base64Encode(dbBytes),
+        'preferences': {'basktiq_saved_target_baskets': prefs.getString('basktiq_saved_target_baskets')},
+      };
+      final bytes = Uint8List.fromList(utf8.encode(jsonEncode(envelope)));
+      final saved = await FilePicker.platform.saveFile(
+        dialogTitle: 'Save BasktIQ backup',
+        fileName: 'BasktIQ-Backup.json',
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+        bytes: bytes,
+      );
+      if (saved != null && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('BasktIQ backup saved.')));
+    } catch (error) {
+      if (mounted) setState(() => _error = 'Backup failed: $error');
+    }
+  }
+
+  Future<void> _restoreData() async {
+    try {
+      final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['json'], withData: true);
+      if (picked == null) return;
+      final bytes = picked.files.single.bytes;
+      if (bytes == null) throw const FormatException('Could not read the backup file.');
+      final decoded = jsonDecode(utf8.decode(bytes));
+      if (decoded is! Map || decoded['format'] != 'basktiq-backup' || decoded['version'] != 1 || decoded['database_base64'] is! String) {
+        throw const FormatException('This is not a supported BasktIQ backup.');
+      }
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Restore backup?'),
+          content: const Text('Restoring replaces the current BasktIQ data on this device. Export a backup first if you may need the current data.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Restore')),
+          ],
+        ),
+      );
+      if (accepted != true) return;
+      await _ledger.restoreDatabaseBytes(base64Decode(decoded['database_base64'] as String));
+      final prefs = await SharedPreferences.getInstance();
+      final saved = decoded['preferences'];
+      if (saved is Map && saved['basktiq_saved_target_baskets'] is String) {
+        await prefs.setString('basktiq_saved_target_baskets', saved['basktiq_saved_target_baskets'] as String);
+      } else {
+        await prefs.remove('basktiq_saved_target_baskets');
+      }
+      await _refresh();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Backup restored successfully.')));
+    } catch (error) {
+      if (mounted) setState(() => _error = 'Restore failed: $error');
+    }
+  }
   Future<void> _cashMovement(bool deposit) async {
     final amount = TextEditingController();
     final note = TextEditingController();
@@ -319,7 +384,8 @@ class _PortfolioPageState extends State<PortfolioPage> {
           const SizedBox(height: 22),
           Row(children: [
             const Expanded(child: Text('Your baskets', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _ink))),
-            Text('${_baskets.length}', style: const TextStyle(color: _blue, fontWeight: FontWeight.w800)),
+            IconButton(tooltip: 'Backup data', onPressed: _backupData, icon: const Icon(Icons.backup_outlined)),
+            IconButton(tooltip: 'Restore data', onPressed: _restoreData, icon: const Icon(Icons.restore_rounded)),
             IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh_rounded)),
           ]),
           if (_loading) const Padding(padding: EdgeInsets.all(28), child: Center(child: CircularProgressIndicator())),

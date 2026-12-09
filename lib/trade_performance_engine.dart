@@ -46,7 +46,7 @@ class TradePerformanceEngine {
         var cost = 0.0;
         while (remaining > 0 && book.isNotEmpty) {
           final lot = book.first;
-          final matched = math.min(remaining, lot.quantity);
+          final matched = math.min(remaining, lot.quantity).toDouble();
           cost += matched * lot.unitCost;
           lot.quantity -= matched;
           remaining -= matched;

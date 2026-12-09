@@ -27,6 +27,8 @@ class _PortfolioPageState extends State<PortfolioPage> {
   double _available = 0;
   final Map<String, List<Map<String, Object?>>> _holdings = {};
   final Map<String, List<Map<String, Object?>>> _transactions = {};
+  final Map<String, List<Map<String, Object?>>> _targets = {};
+  final Map<String, bool> _showChanges = {};
   final Map<String, double> _prices = {};
   bool _loading = true;
   bool _quotesLoading = false;
@@ -53,12 +55,14 @@ class _PortfolioPageState extends State<PortfolioPage> {
       final baskets = await _ledger.listBaskets();
       final holdings = <String, List<Map<String, Object?>>>{};
       final transactions = <String, List<Map<String, Object?>>>{};
+      final targets = <String, List<Map<String, Object?>>>{};
       final symbols = <String>{};
       for (final basket in baskets) {
         final id = basket['id'] as String;
         final lines = await _ledger.basketHoldings(id);
         holdings[id] = lines;
         transactions[id] = await _ledger.basketTransactions(id);
+        targets[id] = await _ledger.basketTargets(id);
         symbols.addAll(lines.map((line) => line['symbol'].toString()));
       }
       if (mounted) {
@@ -72,6 +76,9 @@ class _PortfolioPageState extends State<PortfolioPage> {
           _transactions
             ..clear()
             ..addAll(transactions);
+          _targets
+            ..clear()
+            ..addAll(targets);
           _loading = false;
           _quotesLoading = true;
         });
@@ -460,29 +467,67 @@ class _PortfolioPageState extends State<PortfolioPage> {
                 label: const Text('Import / update tradebook'),
               )),
               const Divider(height: 22),
+              Row(children: [
+                const Expanded(child: Text('Constituents', style: TextStyle(fontWeight: FontWeight.w800, color: _ink))),
+                SegmentedButton<bool>(
+                  showSelectedIcon: false,
+                  style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('Weight')),
+                    ButtonSegment(value: true, label: Text('Change')),
+                  ],
+                  selected: {_showChanges[id] ?? false},
+                  onSelectionChanged: (value) => setState(() => _showChanges[id] = value.first),
+                ),
+              ]),
+              const SizedBox(height: 6),
               if (lines.isEmpty)
                 const Text('No shares recorded in this basket yet.')
-              else
+              else ...[
+                const Divider(height: 1),
                 ...lines.map((line) {
                   final symbol = line['symbol'].toString();
                   final quantity = (line['quantity'] as num).toInt();
                   final price = _prices[symbol];
                   final cost = (line['average_cost'] as num).toDouble();
-                  return ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text('${line['company_name']}'),
-                    subtitle: Text('$symbol • ${quantity.toString()} shares • Avg ${_money(cost)}'),
-                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Text(price == null ? '—' : _money(price * quantity), style: const TextStyle(fontWeight: FontWeight.w800)),
+                  final totalValue = lines.fold<double>(0, (sum, row) {
+                    final q = (row['quantity'] as num).toDouble();
+                    return sum + q * (_prices[row['symbol'].toString()] ?? 0);
+                  });
+                  final currentWeight = price == null || totalValue <= 0
+                      ? null : price * quantity / totalValue * 100;
+                  final target = (_targets[id] ?? const <Map<String, Object?>>[])
+                      .where((row) => row['symbol'].toString().toUpperCase() == symbol.toUpperCase())
+                      .firstOrNull;
+                  final targetWeight = target == null ? null : (target['target_weight'] as num).toDouble();
+                  final delta = currentWeight == null || targetWeight == null
+                      ? null : currentWeight - targetWeight;
+                  final showChange = _showChanges[id] ?? false;
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 9),
+                    child: Row(children: [
+                      Expanded(flex: 6, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('${line['company_name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _blue, fontWeight: FontWeight.w700)),
+                        Text('$symbol • Avg ${_money(cost)}', style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+                      ])),
+                      SizedBox(width: 42, child: Text('$quantity', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700))),
+                      SizedBox(width: 64, child: Text(
+                        showChange
+                          ? (delta == null ? '—' : '${delta >= 0 ? '+' : ''}${delta.toStringAsFixed(2)}%')
+                          : (currentWeight == null ? '—' : '${currentWeight.toStringAsFixed(2)}%'),
+                        textAlign: TextAlign.end,
+                        style: TextStyle(fontWeight: FontWeight.w700, color: showChange && delta != null ? (delta.abs() < 0.005 ? _green : delta > 0 ? _green : _red) : _ink),
+                      )),
                       IconButton(
+                        visualDensity: VisualDensity.compact,
                         tooltip: 'Move shares from another basket',
                         onPressed: () => _reassignShares(toBasketId: id, toBasketName: basket['name'] as String, symbol: symbol),
-                        icon: const Icon(Icons.swap_horiz_rounded, color: _blue),
+                        icon: const Icon(Icons.swap_horiz_rounded, color: _blue, size: 20),
                       ),
                     ]),
                   );
                 }),
+              ],
               Text('Target allocation: ${(basket['target_weight_total'] as num).toStringAsFixed(2)}%', style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
             ]),
           ),

@@ -82,6 +82,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   final _lines = <_DraftLine>[];
   final _saved = <_SavedBasket>[];
   List<ImportedPosition> _tradebookPositions = [];
+  List<ImportedTrade> _importedTradeRows = [];
   int _tradebookTradeCount = 0;
   List<String> _tradebookSkippedDetails = [];
   BasketAllocation? _allocation;
@@ -503,6 +504,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       if (!mounted) return;
       setState(() {
         _tradebookPositions = imported.positions;
+        _importedTradeRows = imported.trades;
         _tradebookTradeCount = imported.trades.length;
         _tradebookSkippedDetails = imported.skippedRowDetails;
         _lines
@@ -605,29 +607,51 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
           'target_weight': line.weight,
         }).toList(),
       );
-      // When this draft came from a tradebook, seed the new basket with the
-      // imported open positions instead of saving target weights alone.
-      // These are opening-balance snapshots, not reconstructed tax lots.
-      var seededPositions = 0;
-      for (final position in _tradebookPositions.where((p) => p.netQuantity > 0)) {
-        await ledger.recordOpeningHolding(
+      // Import every dated fill into this basket, not just a closing-position
+      // snapshot. Tradebook fills are basket-scoped and idempotent on re-import.
+      var importedTrades = 0;
+      if (_tradebookPositions.isNotEmpty) {
+        final symbolNames = <String, String>{};
+        for (final position in _tradebookPositions) {
+          symbolNames[position.symbol] =
+              await NseSymbolLookup.nameForSymbol(position.symbol) ?? position.symbol;
+        }
+        for (var index = 0; index < _tradebookPositions.length; index++) {
+          // The trade rows are retained by the import result below.
+        }
+      }
+      for (var index = 0; index < _importedTradeRows.length; index++) {
+        final trade = _importedTradeRows[index];
+        if (trade.quantity != trade.quantity.roundToDouble()) {
+          throw StateError('Fractional equity quantity for ${trade.symbol}; review this row before importing.');
+        }
+        final symbol = trade.symbol.toUpperCase();
+        final companyName = await NseSymbolLookup.nameForSymbol(symbol) ?? symbol;
+        final brokerRef = trade.tradeId.trim().isNotEmpty
+            ? trade.tradeId.trim()
+            : '${trade.tradeDate.toIso8601String()}-${trade.side}-${trade.quantity}-${trade.price}-$index';
+        final sourceRef = 'BASKET-$id-$brokerRef';
+        final imported = await ledger.importHistoricalTrade(
+          transactionId: 'HIST-$id-$index',
+          sourceTradeId: sourceRef,
           basketId: id,
-          symbol: position.symbol,
-          exchange: 'NSE',
-          companyName: await NseSymbolLookup.nameForSymbol(position.symbol) ?? position.symbol,
-          quantity: position.netQuantity.round(),
-          averageCost: position.averageCost,
-          acquiredAt: DateTime.now(),
-          isin: position.isin.isEmpty ? null : position.isin,
+          symbol: symbol,
+          exchange: trade.exchange.isEmpty ? 'NSE' : trade.exchange,
+          side: trade.side,
+          quantity: trade.quantity.round(),
+          price: trade.price,
+          executedAt: trade.executionTime ?? trade.tradeDate,
+          companyName: companyName,
+          isin: trade.isin.isEmpty ? null : trade.isin,
         );
-        seededPositions++;
+        if (imported) importedTrades++;
       }
       if (!mounted) return;
       setState(() {
         _saved.insert(0, saved);
         _error = null;
-        _notice = seededPositions > 0
-            ? 'Basket saved with $seededPositions imported opening positions. Re-importing into a new basket is separate; historical realised P&L and exact XIRR still need full transaction reconciliation.'
+        _notice = importedTrades > 0
+            ? 'Basket saved with $importedTrades dated trade fills. Holdings now reflect the imported buys and sells. Broker cash deposits/withdrawals and charges are not included unless supplied separately.'
             : 'Basket and target version saved to the local ledger.';
       });
       await _persistSaved();

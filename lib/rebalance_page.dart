@@ -160,8 +160,8 @@ class _RebalancePageState extends State<RebalancePage> {
           !extractedSymbols.contains((row['symbol'] as String).toUpperCase())).toList();
         final retainedWeight = retained.fold<double>(
           0, (sum, row) => sum + (row['target_weight'] as num).toDouble());
-        if (extractedWeight > 99.0001 ||
-            (retained.isNotEmpty && extractedWeight >= 99)) {
+        if (extractedWeight > 100.0001 ||
+            (retained.isNotEmpty && extractedWeight >= 100)) {
           throw StateError('Imported rows leave no allocation for other saved constituents.');
         }
         final merged = <Map<String, Object?>>[
@@ -171,7 +171,7 @@ class _RebalancePageState extends State<RebalancePage> {
               'symbol': row['symbol'],
               'company_name': row['company_name'] ?? row['symbol'],
               'target_weight': (row['target_weight'] as num).toDouble() *
-                (99 - extractedWeight) / retainedWeight,
+                (100 - extractedWeight) / retainedWeight,
             }),
         ];
         final symbols = <String>{
@@ -187,7 +187,7 @@ class _RebalancePageState extends State<RebalancePage> {
           _holdings = holdings;
           _loading = false;
           _plan = null;
-          _note = 'Read ${extracted.length} constituents. Unmentioned saved constituents were retained and their weights scaled proportionally to keep the 99% target total. Review all rows before calculating.';
+          _note = 'Read ${extracted.length} constituents. Unmentioned saved constituents were retained and their weights scaled proportionally to keep the 100% target total. Review all rows before calculating.';
         });
       } finally {
         await recognizer.close();
@@ -250,15 +250,15 @@ class _RebalancePageState extends State<RebalancePage> {
     final price = double.tryParse(_prices[symbol]?.text.trim() ?? '');
     if (price == null || price <= 0 || total <= 0) return null;
     final weight = (row['target_weight'] as num).toDouble();
-    return (total * weight / 99 / price).floor();
+    return (total * weight / 100 / price).floor();
   }
 
   Future<void> _saveTargetWeights() async {
     if (_basketId == null || _targets.isEmpty) return;
     final total = _targets.fold<double>(
       0, (sum, row) => sum + (row['target_weight'] as num).toDouble());
-    if ((total - 99).abs() > 0.05) {
-      setState(() => _error = 'Target weights must total 99%. Current total: ${total.toStringAsFixed(2)}%.');
+    if ((total - 100).abs() > 0.05) {
+      setState(() => _error = 'Target weights must total 100%. Current total: ${total.toStringAsFixed(2)}%.');
       return;
     }
     setState(() { _loading = true; _error = null; });
@@ -358,7 +358,7 @@ class _RebalancePageState extends State<RebalancePage> {
                   setState(() {
                     _weightingMode = value;
                     if (value == 'Equi-weighted' && _targets.isNotEmpty) {
-                      final each = 99.0 / _targets.length;
+                      final each = 100.0 / _targets.length;
                       for (final row in _targets) {
                         row['target_weight'] = each;
                       }
@@ -414,7 +414,7 @@ class _RebalancePageState extends State<RebalancePage> {
                           final total = _targetPortfolioValue();
                           final price = double.tryParse(_prices[symbol.toUpperCase()]?.text.trim() ?? '');
                           if (shares == null || shares < 0 || total <= 0 || price == null || price <= 0) return;
-                          setState(() { row['target_weight'] = shares * price / total * 99; _plan = null; _weightingMode = 'Custom weighted'; });
+                          setState(() { row['target_weight'] = shares * price / total * 100; _plan = null; _weightingMode = 'Custom weighted'; });
                         },
                       )
                     : TextFormField(
@@ -424,7 +424,7 @@ class _RebalancePageState extends State<RebalancePage> {
                         decoration: const InputDecoration(suffixText: '%', isDense: true),
                         onChanged: (value) {
                           final weight = double.tryParse(value);
-                          if (weight == null || weight <= 0 || weight > 99) return;
+                          if (weight == null || weight <= 0 || weight > 100) return;
                           setState(() { row['target_weight'] = weight; _plan = null; _weightingMode = 'Custom weighted'; });
                         },
                       )),

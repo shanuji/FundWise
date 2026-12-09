@@ -31,6 +31,8 @@ class _RebalancePageState extends State<RebalancePage> {
   List<Map<String, Object?>> _holdings = [];
   String? _basketId;
   RebalanceMode _mode = RebalanceMode.full;
+  bool _showShares = false;
+  String _weightingMode = 'Custom weighted';
   RebalancePlan? _plan;
   bool _loading = true;
   String? _error;
@@ -224,6 +226,17 @@ class _RebalancePageState extends State<RebalancePage> {
     return (total * weight / 99 / price).floor();
   }
 
+  double _targetPortfolioValue() {
+    var total = double.tryParse(_cash.text.trim()) ?? 0;
+    for (final holding in _holdings) {
+      final symbol = (holding['symbol'] as String).toUpperCase();
+      final price = double.tryParse(_prices[symbol]?.text.trim() ?? '');
+      if (price == null || price <= 0) return 0;
+      total += (holding['quantity'] as num).toDouble() * price;
+    }
+    return total;
+  }
+
   String _rupees(double v) => '₹${v.toStringAsFixed(2)}';
 
   @override
@@ -269,8 +282,49 @@ class _RebalancePageState extends State<RebalancePage> {
               onChanged: (_) => setState(() => _plan = null),
             ),
             const SizedBox(height: 16),
-            const Text('Target weights and quantities', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _navy)),
-            const SizedBox(height: 6),
+            Row(children: [
+              const Expanded(child: Text('Target allocation', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _navy))),
+              PopupMenuButton<String>(
+                tooltip: 'Weighting method',
+                initialValue: _weightingMode,
+                onSelected: (value) {
+                  if (value == 'Market cap weighted') {
+                    setState(() => _note = 'Market-cap weighting needs verified market-cap data. It is not enabled yet; choose equal or custom weights.');
+                    return;
+                  }
+                  setState(() {
+                    _weightingMode = value;
+                    if (value == 'Equi-weighted' && _targets.isNotEmpty) {
+                      final each = 99.0 / _targets.length;
+                      for (final row in _targets) {
+                        row['target_weight'] = each;
+                      }
+                    }
+                    _plan = null;
+                  });
+                },
+                itemBuilder: (context) => [
+                  const PopupMenuItem(value: 'Equi-weighted', child: Text('Equi-weighted')),
+                  const PopupMenuItem(value: 'Market cap weighted', enabled: false, child: Text('Market cap weighted (coming later)')),
+                  const PopupMenuItem(value: 'Custom weighted', child: Text('Custom weighted')),
+                ],
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text(_weightingMode, style: const TextStyle(color: _blue, fontWeight: FontWeight.w700)),
+                  const Icon(Icons.arrow_drop_down),
+                ]),
+              ),
+            ]),
+            const SizedBox(height: 8),
+            SegmentedButton<bool>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: false, label: Text('Weights')),
+                ButtonSegment(value: true, label: Text('Shares')),
+              ],
+              selected: {_showShares},
+              onSelectionChanged: (value) => setState(() { _showShares = value.first; }),
+            ),
+            const SizedBox(height: 8),
             ..._targets.asMap().entries.map((entry) {
               final row = entry.value;
               final symbol = row['symbol'] as String;
@@ -280,18 +334,26 @@ class _RebalancePageState extends State<RebalancePage> {
                 child: Row(children: [
                   Expanded(flex: 5, child: Text('${row['company_name']}\n$symbol', style: const TextStyle(fontWeight: FontWeight.w700, color: _navy))),
                   SizedBox(width: 88, child: TextFormField(
-                    key: ValueKey('weight-$symbol-${row['target_weight']}'),
-                    initialValue: (row['target_weight'] as num).toStringAsFixed(2),
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(suffixText: '%', isDense: true),
+                    key: ValueKey('${_showShares ? 'shares' : 'weight'}-$symbol-${row['target_weight']}'),
+                    initialValue: _showShares ? (quantity?.toString() ?? '') : (row['target_weight'] as num).toStringAsFixed(2),
+                    keyboardType: _showShares ? TextInputType.number : const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(suffixText: _showShares ? 'qty' : '%', isDense: true),
                     onChanged: (value) {
-                      final weight = double.tryParse(value);
-                      if (weight == null || weight <= 0 || weight > 99) return;
-                      setState(() { row['target_weight'] = weight; _plan = null; });
+                      if (_showShares) {
+                        final shares = int.tryParse(value);
+                        final total = _targetPortfolioValue();
+                        final price = double.tryParse(_prices[symbol]?.text.trim() ?? '');
+                        if (shares == null || shares < 0 || total <= 0 || price == null || price <= 0) return;
+                        setState(() { row['target_weight'] = shares * price / total * 99; _plan = null; _weightingMode = 'Custom weighted'; });
+                      } else {
+                        final weight = double.tryParse(value);
+                        if (weight == null || weight <= 0 || weight > 99) return;
+                        setState(() { row['target_weight'] = weight; _plan = null; _weightingMode = 'Custom weighted'; });
+                      }
                     },
                   )),
                   const SizedBox(width: 10),
-                  Expanded(flex: 3, child: Text(quantity == null ? '— shares' : '$quantity shares', textAlign: TextAlign.end, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _blue))),
+                  Expanded(flex: 3, child: Text(quantity == null ? '— shares' : (_showShares ? 'Target qty' : '$quantity shares'), textAlign: TextAlign.end, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _blue))),
                 ]),
               );
             }),

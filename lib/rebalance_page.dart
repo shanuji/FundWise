@@ -125,7 +125,7 @@ class _RebalancePageState extends State<RebalancePage> {
         final result = await recognizer.processImage(image);
         final lines = <TextLine>[for (final block in result.blocks) ...block.lines]
           ..sort((a, b) => a.boundingBox.center.dy.compareTo(b.boundingBox.center.dy));
-        final pattern = RegExp(r'([0-9]{1,3}(?:[.,][0-9]+)?)\\s*%');
+        final pattern = RegExp(r'([0-9]{1,3}(?:[.,][0-9]+)?)\s*%');
         final extracted = <Map<String, Object?>>[];
         final seen = <String>{};
         for (final line in lines) {
@@ -278,7 +278,7 @@ class _RebalancePageState extends State<RebalancePage> {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Row(children: [
-                  Expanded(flex: 5, child: Text('${row['company_name']}\\n$symbol', style: const TextStyle(fontWeight: FontWeight.w700, color: _navy))),
+                  Expanded(flex: 5, child: Text('${row['company_name']}\n$symbol', style: const TextStyle(fontWeight: FontWeight.w700, color: _navy))),
                   SizedBox(width: 88, child: TextFormField(
                     key: ValueKey('weight-$symbol-${row['target_weight']}'),
                     initialValue: (row['target_weight'] as num).toStringAsFixed(2),

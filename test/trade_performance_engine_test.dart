@@ -5,15 +5,30 @@ void main() {
   test('FIFO realised P&L uses buy and sell charges', () {
     final result = TradePerformanceEngine.calculate(
       transactions: [
-        {'side': 'BUY', 'symbol': 'ABC', 'quantity': 10, 'price': 100.0, 'charges': 10.0, 'executed_at': '2026-01-01T10:00:00.000Z'},
-        {'side': 'SELL', 'symbol': 'ABC', 'quantity': 4, 'price': 120.0, 'charges': 4.0, 'executed_at': '2026-02-01T10:00:00.000Z'},
+        {'side': 'BUY', 'basket_id': 'A', 'symbol': 'ABC', 'quantity': 10, 'price': 100.0, 'charges': 10.0, 'executed_at': '2026-01-01T10:00:00.000Z'},
+        {'side': 'SELL', 'basket_id': 'A', 'symbol': 'ABC', 'quantity': 4, 'price': 120.0, 'charges': 4.0, 'executed_at': '2026-02-01T10:00:00.000Z'},
       ],
       endingMarketValue: 600,
       valuationDate: DateTime.utc(2026, 3, 1),
     );
-    // Unit cost is 101; sale proceeds net of charges are 476.
     expect(result.realisedPnl, closeTo(72, 0.0001));
     expect(result.xirrPercent, isNotNull);
+  });
+
+  test('internal transfer preserves FIFO lots and creates no realised P&L', () {
+    final result = TradePerformanceEngine.calculate(
+      transactions: [
+        {'id': 'buy-a', 'side': 'BUY', 'basket_id': 'A', 'symbol': 'ABC', 'quantity': 5, 'price': 100.0, 'charges': 0.0, 'executed_at': '2026-01-01T10:00:00.000Z'},
+        {'id': 'buy-b', 'side': 'BUY', 'basket_id': 'A', 'symbol': 'ABC', 'quantity': 5, 'price': 120.0, 'charges': 0.0, 'executed_at': '2026-01-02T10:00:00.000Z'},
+        {'id': 'MOVE-1-OUT', 'side': 'TRANSFER_OUT', 'basket_id': 'A', 'symbol': 'ABC', 'quantity': 6, 'price': 110.0, 'charges': 0.0, 'executed_at': '2026-01-03T10:00:00.000Z'},
+        {'id': 'MOVE-1-IN', 'side': 'TRANSFER_IN', 'basket_id': 'B', 'symbol': 'ABC', 'quantity': 6, 'price': 110.0, 'charges': 0.0, 'executed_at': '2026-01-03T10:00:00.000Z'},
+        {'id': 'sell-b', 'side': 'SELL', 'basket_id': 'B', 'symbol': 'ABC', 'quantity': 2, 'price': 130.0, 'charges': 0.0, 'executed_at': '2026-01-04T10:00:00.000Z'},
+      ],
+      endingMarketValue: 800,
+      valuationDate: DateTime.utc(2026, 2, 1),
+    );
+    // The transferred basket receives five shares at 100 and one at 120.
+    expect(result.realisedPnl, closeTo(60, 0.0001));
   });
 
   test('XIRR is absent when no dated positive and negative flows exist', () {

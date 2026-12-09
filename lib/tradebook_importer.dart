@@ -134,7 +134,7 @@ class TradebookImport {
       final month = int.parse(match.group(2)!);
       final year = int.parse(match.group(3)!);
       final parsed = DateTime.tryParse(
-        '\${year.toString().padLeft(4, '0')}-\${month.toString().padLeft(2, '0')}-\${day.toString().padLeft(2, '0')}',
+        '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}',
       );
       if (parsed == null || parsed.day != day || parsed.month != month) return null;
       return parsed;
@@ -183,7 +183,7 @@ class TradebookImport {
         if (!quantity.isFinite || quantity <= 0) issues.add('invalid quantity');
         if (!price.isFinite || price <= 0) issues.add('invalid price');
         if (issues.isNotEmpty) {
-          skippedRowDetails.add('\${section.sheetName} row \${rowIndex + 1}: \${issues.join(', ')}');
+          skippedRowDetails.add('${section.sheetName} row ${rowIndex + 1}: ${issues.join(', ')}');
           continue;
         }
         trades.add(ImportedTrade(
@@ -205,7 +205,7 @@ class TradebookImport {
     if (trades.isEmpty) {
       throw FormatException(
         skippedRowDetails.isNotEmpty
-            ? 'No valid buy/sell trade rows were found; \${skippedRowDetails.length} candidate rows were skipped.'
+            ? 'No valid buy/sell trade rows were found; ${skippedRowDetails.length} candidate rows were skipped.'
             : 'No valid buy/sell trade rows were found.',
       );
     }

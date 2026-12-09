@@ -22,9 +22,16 @@ class TradePerformanceEngine {
     required double endingMarketValue,
     DateTime? valuationDate,
   }) {
-    final rows = [...transactions]..sort((a, b) =>
-        DateTime.parse(a['executed_at'] as String)
-            .compareTo(DateTime.parse(b['executed_at'] as String)));
+    final rows = [...transactions]..sort((a, b) {
+      final byDate = DateTime.parse(a['executed_at'] as String)
+          .compareTo(DateTime.parse(b['executed_at'] as String));
+      if (byDate != 0) return byDate;
+      final aSide = (a['side'] as String).toUpperCase();
+      final bSide = (b['side'] as String).toUpperCase();
+      if (aSide == 'TRANSFER_OUT' && bSide == 'TRANSFER_IN') return -1;
+      if (aSide == 'TRANSFER_IN' && bSide == 'TRANSFER_OUT') return 1;
+      return 0;
+    });
     final lots = <String, List<_Lot>>{};
     final pendingTransfers = <String, List<_Lot>>{};
     final flows = <({DateTime date, double amount})>[];

@@ -496,9 +496,9 @@ class _PortfolioPageState extends State<PortfolioPage> {
                   });
                   final currentWeight = price == null || totalValue <= 0
                       ? null : price * quantity / totalValue * 100;
-                  final target = (_targets[id] ?? const <Map<String, Object?>>[])
-                      .where((row) => row['symbol'].toString().toUpperCase() == symbol.toUpperCase())
-                      .firstOrNull;
+                  final matchingTargets = (_targets[id] ?? const <Map<String, Object?>>[])
+                      .where((row) => row['symbol'].toString().toUpperCase() == symbol.toUpperCase());
+                  final target = matchingTargets.isEmpty ? null : matchingTargets.first;
                   final targetWeight = target == null ? null : (target['target_weight'] as num).toDouble();
                   final delta = currentWeight == null || targetWeight == null
                       ? null : currentWeight - targetWeight;

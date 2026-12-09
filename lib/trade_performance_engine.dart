@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 
 /// Computes realised FIFO P&L and money-weighted return from dated ledger
-/// transactions. External cash movements are intentionally separate from
-/// securities trades; this engine reports a holdings-level trade XIRR.
+/// transactions. Internal basket transfers move FIFO lots without creating
+/// cash flows or realised profit/loss.
 class TradePerformance {
   final double realisedPnl;
   final double? xirrPercent;
@@ -26,25 +26,55 @@ class TradePerformanceEngine {
         DateTime.parse(a['executed_at'] as String)
             .compareTo(DateTime.parse(b['executed_at'] as String)));
     final lots = <String, List<_Lot>>{};
+    final pendingTransfers = <String, List<_Lot>>{};
     final flows = <({DateTime date, double amount})>[];
     var realised = 0.0;
+
     for (final row in rows) {
       final side = (row['side'] as String).toUpperCase();
-      if (side != 'BUY' && side != 'SELL' && side != 'OPENING') continue;
-      final symbol = '${row['basket_id'] ?? 'BASKET'}|${(row['symbol'] as String).toUpperCase()}';
+      if (!const {'BUY', 'SELL', 'OPENING', 'TRANSFER_OUT', 'TRANSFER_IN'}
+          .contains(side)) {
+        continue;
+      }
+      final basketId = row['basket_id']?.toString() ?? 'BASKET';
+      final symbol = '$basketId|${(row['symbol'] as String).toUpperCase()}';
       final quantity = (row['quantity'] as num).toDouble();
       final price = (row['price'] as num).toDouble();
       final charges = (row['charges'] as num?)?.toDouble() ?? 0;
       final date = DateTime.parse(row['executed_at'] as String).toLocal();
-      final book = lots.putIfAbsent(symbol, () => []);
+      final book = lots.putIfAbsent(symbol, () => <_Lot>[]);
+
       if (side == 'BUY' || side == 'OPENING') {
-        final unitCost = price + (quantity == 0 ? 0 : charges / quantity);
+        final unitCost = price + charges / quantity;
         book.add(_Lot(quantity, unitCost));
         flows.add((date: date, amount: -(quantity * price + charges)));
+      } else if (side == 'TRANSFER_OUT') {
+        final transferKey = (row['id'] as String).replaceFirst(RegExp(r'-OUT$'), '');
+        var remaining = quantity;
+        final movedLots = <_Lot>[];
+        while (remaining > 0.0000001 && book.isNotEmpty) {
+          final lot = book.first;
+          final moved = math.min(remaining, lot.quantity).toDouble();
+          movedLots.add(_Lot(moved, lot.unitCost));
+          lot.quantity -= moved;
+          remaining -= moved;
+          if (lot.quantity <= 0.0000001) book.removeAt(0);
+        }
+        if (remaining > 0.0000001) {
+          throw StateError('TRANSFER_OUT exceeds FIFO lots for $symbol. Check the basket ledger history.');
+        }
+        pendingTransfers[transferKey] = movedLots;
+      } else if (side == 'TRANSFER_IN') {
+        final transferKey = (row['id'] as String).replaceFirst(RegExp(r'-IN$'), '');
+        final movedLots = pendingTransfers.remove(transferKey);
+        if (movedLots == null) {
+          throw StateError('Matching TRANSFER_OUT is missing for transfer $transferKey.');
+        }
+        book.addAll(movedLots);
       } else {
         var remaining = quantity;
         var cost = 0.0;
-        while (remaining > 0 && book.isNotEmpty) {
+        while (remaining > 0.0000001 && book.isNotEmpty) {
           final lot = book.first;
           final matched = math.min(remaining, lot.quantity).toDouble();
           cost += matched * lot.unitCost;
@@ -52,7 +82,6 @@ class TradePerformanceEngine {
           remaining -= matched;
           if (lot.quantity <= 0.0000001) book.removeAt(0);
         }
-        // Do not manufacture realised P&L for an unmatched short sale.
         if (remaining > 0.0000001) {
           throw StateError('SELL history exceeds imported BUY lots for $symbol. Verify the tradebook start date and basket assignment.');
         }
@@ -60,14 +89,15 @@ class TradePerformanceEngine {
         flows.add((date: date, amount: quantity * price - charges));
       }
     }
+
+    if (pendingTransfers.isNotEmpty) {
+      throw StateError('One or more internal transfers are missing their matching ledger row.');
+    }
     final end = valuationDate ?? DateTime.now();
     if (endingMarketValue > 0 && flows.isNotEmpty) {
       flows.add((date: end, amount: endingMarketValue));
     }
-    return TradePerformance(
-      realisedPnl: realised,
-      xirrPercent: _xirr(flows),
-    );
+    return TradePerformance(realisedPnl: realised, xirrPercent: _xirr(flows));
   }
 
   static double? _xirr(List<({DateTime date, double amount})> flows) {

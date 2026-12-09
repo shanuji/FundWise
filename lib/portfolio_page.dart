@@ -254,7 +254,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
             'exchange': trade.exchange.isEmpty ? 'NSE' : trade.exchange,
             'quantity': position.netQuantity.round(),
             'average_cost': position.averageCost,
-            'company_name': NseSymbolLookup.nameForSymbol(position.symbol) ?? position.symbol,
+            'company_name': position.symbol,
             'isin': position.isin.isEmpty ? null : position.isin,
           };
         }).toList(),

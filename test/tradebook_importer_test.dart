@@ -45,7 +45,7 @@ void main() {
     expect(imported.trades.single.tradeDate, DateTime(2026, 2, 7));
     expect(imported.positions.single.netQuantity, 5);
     expect(imported.skippedRows, 1);
-    expect(imported.skippedRowDetails.single, contains('Row 3: invalid trade date'));
+    expect(imported.skippedRowDetails.single, contains('Trades row 3: invalid trade date'));
   });
 
   test('rejects workbooks without tradebook headers', () {

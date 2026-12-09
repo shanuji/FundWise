@@ -212,9 +212,9 @@ class BasktIqLedger {
     }
     final total = targets.fold<double>(
       0, (sum, row) => sum + (row['target_weight'] as num).toDouble());
-    if ((total - 99).abs() > 0.05 ||
+    if ((total - 100).abs() > 0.05 ||
         targets.any((row) => (row['target_weight'] as num).toDouble() <= 0)) {
-      throw ArgumentError('Target weights must total 99%.');
+      throw ArgumentError('Target weights must total 100%.');
     }
     final db = await database;
     return db.transaction((txn) async {
@@ -262,9 +262,9 @@ class BasktIqLedger {
     if (targets.isEmpty) throw ArgumentError('At least one target is required.');
     final total = targets.fold<double>(
       0, (sum, row) => sum + (row['target_weight'] as num).toDouble());
-    if ((total - 99).abs() > 0.05 ||
+    if ((total - 100).abs() > 0.05 ||
         targets.any((row) => (row['target_weight'] as num).toDouble() <= 0)) {
-      throw ArgumentError('Target weights must total 99%.');
+      throw ArgumentError('Target weights must total 100%.');
     }
     final db = await database;
     return db.transaction((txn) async {

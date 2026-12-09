@@ -636,7 +636,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
         final brokerRef = trade.tradeId.trim().isNotEmpty
             ? trade.tradeId.trim()
             : '${trade.tradeDate.toIso8601String()}-${trade.side}-${trade.quantity}-${trade.price}-$index';
-        final sourceRef = 'BASKET-$id-$brokerRef';
+        final sourceRef = 'BASKET-$id-$symbol-$brokerRef-$index';
         final imported = await ledger.importHistoricalTrade(
           transactionId: 'HIST-$id-$index',
           sourceTradeId: sourceRef,

@@ -183,53 +183,55 @@ class _PortfolioPageState extends State<PortfolioPage> {
 
   Future<void> _importIntoBasket(String basketId, String basketName) async {
     try {
-      final picked = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['xlsx'],
-        withData: true,
-      );
+      final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['xlsx'], withData: true);
       if (picked == null) return;
       final bytes = picked.files.single.bytes;
       if (bytes == null) throw const FormatException('Could not read the selected Excel file.');
       final imported = TradebookImport.parseXlsx(bytes);
-      final trades = [...imported.trades]..sort((a, b) =>
-          (a.executionTime ?? a.tradeDate).compareTo(b.executionTime ?? b.tradeDate));
-      if (trades.isEmpty) throw const FormatException('No valid trade rows found.');
-      final existing = await _ledger.basketTransactions(basketId);
-      final currentQty = <String, int>{};
-      for (final row in existing) {
-        final symbol = (row['symbol'] as String).toUpperCase();
-        final side = (row['side'] as String).toUpperCase();
-        final qty = (row['quantity'] as num).toInt();
-        if (side == 'BUY' || side == 'OPENING' || side == 'TRANSFER_IN') {
-          currentQty[symbol] = (currentQty[symbol] ?? 0) + qty;
-        } else if (side == 'SELL' || side == 'TRANSFER_OUT') {
-          currentQty[symbol] = (currentQty[symbol] ?? 0) - qty;
-        }
+      if (imported.positions.any((p) => p.netQuantity < -0.000001)) {
+        throw const FormatException('Net short positions are not supported for long-only basket reconciliation. No data was changed.');
       }
-      // Validate the combined existing + imported sequence before writing.
-      final simulated = Map<String, int>.from(currentQty);
+      if (imported.trades.any((t) => t.quantity != t.quantity.roundToDouble())) {
+        throw const FormatException('Fractional share quantities are not supported. No data was changed.');
+      }
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Replace basket history?'),
+          content: Text('Replace all holdings and transaction history in "$basketName" with this uploaded tradebook (${imported.trades.length} fills)? Use a complete tradebook from the first acquisition date, not a one-day contract note. Other baskets and cash entries remain unchanged.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Replace and import')),
+          ],
+        ),
+      );
+      if (accepted != true) return;
+      final trades = [...imported.trades]..sort((a, b) {
+        final byDate = a.tradeDate.compareTo(b.tradeDate);
+        if (byDate != 0) return byDate;
+        return (a.executionTime ?? a.tradeDate).compareTo(b.executionTime ?? b.tradeDate);
+      });
+      final simulated = <String, int>{};
       for (final trade in trades) {
         final symbol = trade.symbol.toUpperCase();
+        final qty = trade.quantity.round();
         final current = simulated[symbol] ?? 0;
-        if (trade.side == 'sell' && current < trade.quantity.round()) {
-          throw StateError('The $basketName basket has insufficient $symbol shares for this imported SELL. Select the correct basket or import the missing earlier buys first.');
+        if (trade.side == 'sell' && current < qty) {
+          throw StateError('History for $symbol sells shares before enough buys are present. Upload the complete history from the first acquisition.');
         }
-        simulated[symbol] = trade.side == 'buy'
-            ? current + trade.quantity.round()
-            : current - trade.quantity.round();
+        simulated[symbol] = trade.side == 'buy' ? current + qty : current - qty;
       }
+      await _ledger.resetBasketForTradebookImport(basketId);
       var importedCount = 0;
       for (var i = 0; i < trades.length; i++) {
         final trade = trades[i];
-        if (trade.quantity != trade.quantity.roundToDouble()) {
-          throw StateError('Fractional quantity found for ${trade.symbol}.');
-        }
         final symbol = trade.symbol.toUpperCase();
         final company = await NseSymbolLookup.nameForSymbol(symbol) ?? symbol;
-        final ref = 'BASKET-$basketId-$symbol-${trade.tradeId.trim().isEmpty ? '${trade.tradeDate.toIso8601String()}-$i' : trade.tradeId.trim()}-$i';
+        final ref = trade.tradeId.trim().isNotEmpty
+            ? 'ZERODHA-$basketId-$symbol-${trade.tradeId.trim()}'
+            : 'ZERODHA-$basketId-$symbol-${trade.tradeDate.toIso8601String()}-${trade.executionTime?.microsecondsSinceEpoch ?? i}';
         final added = await _ledger.importHistoricalTrade(
-          transactionId: 'HIST-$basketId-$i-${DateTime.now().microsecondsSinceEpoch}',
+          transactionId: 'HIST-$basketId-$i',
           sourceTradeId: ref,
           basketId: basketId,
           symbol: symbol,
@@ -243,15 +245,27 @@ class _PortfolioPageState extends State<PortfolioPage> {
         );
         if (added) importedCount++;
       }
-      await _refresh();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Imported $importedCount dated fills into $basketName. Holdings and trade performance refreshed.')),
+      await _ledger.reconcileBasketPositions(
+        basketId: basketId,
+        positions: imported.positions.map((position) {
+          final trade = trades.firstWhere((t) => t.symbol.toUpperCase() == position.symbol.toUpperCase());
+          return <String, Object?>{
+            'symbol': position.symbol,
+            'exchange': trade.exchange.isEmpty ? 'NSE' : trade.exchange,
+            'quantity': position.netQuantity.round(),
+            'average_cost': position.averageCost,
+            'company_name': NseSymbolLookup.nameForSymbol(position.symbol) ?? position.symbol,
+            'isin': position.isin.isEmpty ? null : position.isin,
+          };
+        }).toList(),
       );
+      await _refresh();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Rebuilt $basketName from $importedCount fills. Holdings now match the uploaded tradebook quantities.')));
     } catch (error) {
-      if (mounted) setState(() => _error = 'Could not import into $basketName: $error');
+      if (mounted) setState(() => _error = 'Could not reconcile $basketName: $error');
+      await _refresh();
     }
   }
-
   Future<void> _backupData() async {
     try {
       final prefs = await SharedPreferences.getInstance();

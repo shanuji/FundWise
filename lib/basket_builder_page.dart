@@ -128,6 +128,19 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   double get _weightTotal =>
       _lines.fold<double>(0, (sum, line) => sum + line.weight);
 
+  void _normalizeWeights() {
+    final total = _weightTotal;
+    if (!total.isFinite || total <= 0) return;
+    for (final line in _lines) {
+      line.weight = line.weight * 99 / total;
+    }
+    // Correct floating-point drift so the displayed total is exactly 99%.
+    if (_lines.isNotEmpty) {
+      final sum = _lines.fold<double>(0, (value, line) => value + line.weight);
+      _lines.last.weight += 99 - sum;
+    }
+  }
+
   int _draftQuantity(_DraftLine line) {
     final budget = double.tryParse(_budgetController.text.trim()) ?? 0;
     if (budget <= 0 || line.price <= 0) return 0;
@@ -320,6 +333,9 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
         } else {
           _lines[index] = line;
         }
+        // Quantity edits change one constituent's rupee value. Renormalise
+        // every constituent together so the basket never displays 300% etc.
+        _normalizeWeights();
         _allocation = null;
         _error = null;
       });
@@ -876,7 +892,11 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                       trailing: PopupMenuButton<String>(
                         onSelected: (value) {
                           if (value == 'edit') _editLine(index);
-                          if (value == 'delete') setState(() { _lines.removeAt(index); _allocation = null; });
+                          if (value == 'delete') setState(() {
+                            _lines.removeAt(index);
+                            _normalizeWeights();
+                            _allocation = null;
+                          });
                         },
                         itemBuilder: (_) => const [
                           PopupMenuItem(value: 'edit', child: Text('Edit')),

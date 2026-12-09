@@ -305,6 +305,86 @@ class BasktIqLedger {
     return rows;
   }
 
+  /// Imports a broker trade into one selected basket without changing the
+  /// shared cash wallet. Historical deposits/withdrawals are not present in a
+  /// tradebook, so inventing wallet cash movements here would be misleading.
+  /// The source reference makes repeated imports idempotent.
+  Future<bool> importHistoricalTrade({
+    required String transactionId,
+    required String sourceTradeId,
+    required String basketId,
+    required String symbol,
+    required String exchange,
+    required String side,
+    required int quantity,
+    required double price,
+    double charges = 0,
+    required DateTime executedAt,
+    String? companyName,
+    String? isin,
+  }) async {
+    _validateTrade(quantity, price, charges);
+    final normalizedSide = side.toUpperCase();
+    if (normalizedSide != 'BUY' && normalizedSide != 'SELL') {
+      throw ArgumentError('Historical trade side must be BUY or SELL.');
+    }
+    final db = await database;
+    return db.transaction((txn) async {
+      final duplicate = await txn.query('ledger_transactions',
+          where: 'source_trade_id = ?', whereArgs: [sourceTradeId]);
+      if (duplicate.isNotEmpty) return false;
+      await _requireBasket(txn, basketId);
+      await txn.insert('securities', {
+        'symbol': symbol.toUpperCase(),
+        'exchange': exchange.toUpperCase(),
+        'company_name': companyName ?? symbol.toUpperCase(),
+        'isin': isin,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      final key = [symbol.toUpperCase(), exchange.toUpperCase()];
+      final allocation = await _allocation(txn, basketId, key);
+      if (normalizedSide == 'SELL' && allocation.quantity < quantity) {
+        throw StateError('Imported SELL of $quantity $symbol exceeds the $basketId basket holding of ${allocation.quantity}. Check the selected basket and tradebook date range.');
+      }
+      final nextQty = normalizedSide == 'BUY'
+          ? allocation.quantity + quantity
+          : allocation.quantity - quantity;
+      final nextAverage = normalizedSide == 'BUY'
+          ? ((allocation.quantity * allocation.averageCost) + quantity * price + charges) / nextQty
+          : allocation.averageCost;
+      await txn.insert('basket_holdings', {
+        'basket_id': basketId,
+        'symbol': key[0],
+        'exchange': key[1],
+        'quantity': nextQty,
+        'average_cost': nextQty == 0 ? 0.0 : nextAverage,
+        'excluded_from_target': 0,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      await txn.insert('ledger_transactions', {
+        'id': transactionId,
+        'source_trade_id': sourceTradeId,
+        'basket_id': basketId,
+        'symbol': key[0],
+        'exchange': key[1],
+        'side': normalizedSide,
+        'quantity': quantity,
+        'price': price,
+        'charges': charges,
+        'executed_at': executedAt.toUtc().toIso8601String(),
+        'source': 'TRADEBOOK_IMPORT',
+      });
+      await _assertAllocationInvariant(txn, key[0], key[1]);
+      return true;
+    });
+  }
+
+  Future<List<Map<String, Object?>>> basketTransactions(String basketId) async {
+    final db = await database;
+    return db.query('ledger_transactions',
+        where: 'basket_id = ?',
+        whereArgs: [basketId],
+        orderBy: 'executed_at ASC, id ASC');
+  }
+
   /// Adds shares already owned before BasktIQ was installed.
   /// This establishes quantity and cost basis but does not fabricate a wallet
   /// cash movement.

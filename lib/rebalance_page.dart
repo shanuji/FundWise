@@ -152,8 +152,30 @@ class _RebalancePageState extends State<RebalancePage> {
           return;
         }
         final holdings = await _ledger.basketHoldings(_basketId!);
+        final savedTargets = await _ledger.basketTargets(_basketId!);
+        final extractedSymbols = extracted.map((r) => (r['symbol'] as String).toUpperCase()).toSet();
+        final extractedWeight = extracted.fold<double>(
+          0, (sum, row) => sum + (row['target_weight'] as num).toDouble());
+        final retained = savedTargets.where((row) =>
+          !extractedSymbols.contains((row['symbol'] as String).toUpperCase())).toList();
+        final retainedWeight = retained.fold<double>(
+          0, (sum, row) => sum + (row['target_weight'] as num).toDouble());
+        if (extractedWeight > 99.0001 ||
+            (retained.isNotEmpty && extractedWeight >= 99)) {
+          throw StateError('Imported rows leave no allocation for other saved constituents.');
+        }
+        final merged = <Map<String, Object?>>[
+          ...extracted,
+          if (retained.isNotEmpty && retainedWeight > 0)
+            ...retained.map((row) => <String, Object?>{
+              'symbol': row['symbol'],
+              'company_name': row['company_name'] ?? row['symbol'],
+              'target_weight': (row['target_weight'] as num).toDouble() *
+                (99 - extractedWeight) / retainedWeight,
+            }),
+        ];
         final symbols = <String>{
-          ...extracted.map((r) => r['symbol'] as String),
+          ...merged.map((r) => (r['symbol'] as String).toUpperCase()),
           ...holdings.map((r) => (r['symbol'] as String).toUpperCase()),
         };
         for (final symbol in symbols) {
@@ -161,11 +183,11 @@ class _RebalancePageState extends State<RebalancePage> {
           _shareQuantities.putIfAbsent(symbol, () => TextEditingController());
         }
         setState(() {
-          _targets = extracted;
+          _targets = merged;
           _holdings = holdings;
           _loading = false;
           _plan = null;
-          _note = 'Read ${extracted.length} constituents. Review the names and percentages below, verify prices, then calculate the buy/sell proposal.';
+          _note = 'Read ${extracted.length} constituents. Unmentioned saved constituents were retained and their weights scaled proportionally to keep the 99% target total. Review all rows before calculating.';
         });
       } finally {
         await recognizer.close();

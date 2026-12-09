@@ -31,7 +31,7 @@ class TradePerformanceEngine {
     for (final row in rows) {
       final side = (row['side'] as String).toUpperCase();
       if (side != 'BUY' && side != 'SELL' && side != 'OPENING') continue;
-      final symbol = (row['symbol'] as String).toUpperCase();
+      final symbol = '${row['basket_id'] ?? 'BASKET'}|${(row['symbol'] as String).toUpperCase()}';
       final quantity = (row['quantity'] as num).toDouble();
       final price = (row['price'] as num).toDouble();
       final charges = (row['charges'] as num?)?.toDouble() ?? 0;

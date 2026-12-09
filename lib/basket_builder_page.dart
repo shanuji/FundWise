@@ -132,19 +132,19 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     final total = _weightTotal;
     if (!total.isFinite || total <= 0) return;
     for (final line in _lines) {
-      line.weight = line.weight * 99 / total;
+      line.weight = line.weight * 100 / total;
     }
-    // Correct floating-point drift so the displayed total is exactly 99%.
+    // Correct floating-point drift so the displayed total is exactly 100%.
     if (_lines.isNotEmpty) {
       final sum = _lines.fold<double>(0, (value, line) => value + line.weight);
-      _lines.last.weight += 99 - sum;
+      _lines.last.weight += 100 - sum;
     }
   }
 
   int _draftQuantity(_DraftLine line) {
     final budget = double.tryParse(_budgetController.text.trim()) ?? 0;
     if (budget <= 0 || line.price <= 0) return 0;
-    return (budget * line.weight / 99 / line.price).round();
+    return (budget * line.weight / 100 / line.price).round();
   }
 
   Future<void> _editLine([int? index]) async {
@@ -160,7 +160,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     final quantity = TextEditingController(
       text: old == null || old.price <= 0 || budget <= 0
           ? ''
-          : (budget * old.weight / 99 / old.price).round().toString(),
+          : (budget * old.weight / 100 / old.price).round().toString(),
     );
     var syncingFields = false;
     void weightChanged(String value) {
@@ -169,7 +169,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       final p = double.tryParse(price.text);
       if (w == null || p == null || p <= 0 || budget <= 0) return;
       syncingFields = true;
-      quantity.text = (budget * w / 99 / p).round().toString();
+      quantity.text = (budget * w / 100 / p).round().toString();
       syncingFields = false;
     }
     void quantityChanged(String value) {
@@ -178,7 +178,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       final p = double.tryParse(price.text);
       if (q == null || p == null || p <= 0 || budget <= 0) return;
       syncingFields = true;
-      weight.text = (q * p / budget * 99).toStringAsFixed(2);
+      weight.text = (q * p / budget * 100).toStringAsFixed(2);
       syncingFields = false;
     }
     void priceChanged(String value) {
@@ -187,7 +187,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       final w = double.tryParse(weight.text);
       if (p == null || p <= 0 || w == null || budget <= 0) return;
       syncingFields = true;
-      quantity.text = (budget * w / 99 / p).round().toString();
+      quantity.text = (budget * w / 100 / p).round().toString();
       syncingFields = false;
     }
     final form = GlobalKey<FormState>();
@@ -511,7 +511,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       final imported = TradebookImport.parseXlsx(bytes);
       final open = imported.positions.where((position) => position.netQuantity > 0).toList();
       if (open.isEmpty) throw const FormatException('No open long holdings were found in this tradebook.');
-      final weight = 99.0 / open.length;
+      final weight = 100.0 / open.length;
       final lines = <_DraftLine>[];
       for (final position in open) {
         final name = await NseSymbolLookup.nameForSymbol(position.symbol) ?? position.symbol;
@@ -562,8 +562,8 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       setState(() { _error = 'Duplicate NSE symbols found. Keep each stock only once.'; _allocation = null; });
       return;
     }
-    if ((_weightTotal - 99).abs() > 0.05) {
-      setState(() { _error = 'Target weights currently total ${_weightTotal.toStringAsFixed(2)}%. They must total 99%.'; _allocation = null; });
+    if ((_weightTotal - 100).abs() > 0.05) {
+      setState(() { _error = 'Target weights currently total ${_weightTotal.toStringAsFixed(2)}%. They must total 100%.'; _allocation = null; });
       return;
     }
     try {
@@ -583,8 +583,8 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   }
 
   Future<void> _saveBasket() async {
-    if (_lines.isEmpty || (_weightTotal - 99).abs() > 0.05) {
-      setState(() => _error = 'Add constituents whose target weights total 99% before saving.');
+    if (_lines.isEmpty || (_weightTotal - 100).abs() > 0.05) {
+      setState(() => _error = 'Add constituents whose target weights total 100% before saving.');
       return;
     }
     if (_lines.any((line) => line.symbol.trim().isEmpty) ||
@@ -729,7 +729,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     if (_lines.isNotEmpty &&
         _lines.every((line) => line.symbol.trim().isNotEmpty &&
             line.price.isFinite && line.price > 0) &&
-        (_weightTotal - 99).abs() <= 0.05) {
+        (_weightTotal - 100).abs() <= 0.05) {
       try {
         minimumForAllStocks = _optimizer.theoreticalMinimum(
           constituents: _lines.map((line) => BasketConstituent(
@@ -876,7 +876,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                     child: Row(
                       children: [
                         const Expanded(child: Text('Stock allocation', style: TextStyle(fontWeight: FontWeight.bold))),
-                        Text('${_weightTotal.toStringAsFixed(2)}%', style: TextStyle(fontWeight: FontWeight.bold, color: (_weightTotal - 99).abs() < 0.05 ? _green : _red)),
+                        Text('${_weightTotal.toStringAsFixed(2)}%', style: TextStyle(fontWeight: FontWeight.bold, color: (_weightTotal - 100).abs() < 0.05 ? _green : _red)),
                       ],
                     ),
                   ),

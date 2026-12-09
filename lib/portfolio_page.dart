@@ -245,8 +245,13 @@ class _PortfolioPageState extends State<PortfolioPage> {
             Expanded(child: _metric('Return', pnlPercent == null ? '—' : '${pnlPercent.toStringAsFixed(2)}%', color: pnlPercent == null ? null : pnlPercent >= 0 ? _green : _red)),
             Expanded(child: _metric('Baskets', '${_baskets.length}')),
           ]),
-          const SizedBox(height: 10),
-          const Text('Open-holdings cost and unrealised P&L only. Realised P&L, external cash-flow returns and XIRR will be shown after transaction-history reconciliation.', style: TextStyle(fontSize: 11, color: Color(0xFF58738B), height: 1.35)),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(child: _metric('Realised P&L', _money(_portfolioPerformance(marketValue ?? 0).realisedPnl))),
+            Expanded(child: _metric('Trade XIRR', _portfolioPerformance(marketValue ?? 0).xirrPercent == null ? '—' : '${_portfolioPerformance(marketValue ?? 0).xirrPercent!.toStringAsFixed(2)}%')),
+          ]),
+          const SizedBox(height: 8),
+          const Text('Trade XIRR is based on dated buys, sells and current holdings value. It excludes external deposits/withdrawals and charges not included in the imported tradebook.', style: TextStyle(fontSize: 11, color: Color(0xFF58738B), height: 1.35)),
         ]),
       ),
     );
@@ -323,6 +328,12 @@ class _PortfolioPageState extends State<PortfolioPage> {
       ),
     );
   }
+
+  TradePerformance _portfolioPerformance(double marketValue) =>
+      TradePerformanceEngine.calculate(
+        transactions: _transactions.values.expand((rows) => rows).toList(),
+        endingMarketValue: marketValue,
+      );
 
   TradePerformance _performance(String basketId, double marketValue) =>
       TradePerformanceEngine.calculate(

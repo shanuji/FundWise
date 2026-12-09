@@ -182,6 +182,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
   }
 
   Future<void> _importIntoBasket(String basketId, String basketName) async {
+    Uint8List? rollbackBackup;
     try {
       final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['xlsx'], withData: true);
       if (picked == null) return;
@@ -221,6 +222,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
         }
         simulated[symbol] = trade.side == 'buy' ? current + qty : current - qty;
       }
+      rollbackBackup = await _ledger.exportDatabaseBytes();
       await _ledger.resetBasketForTradebookImport(basketId);
       var importedCount = 0;
       for (var i = 0; i < trades.length; i++) {
@@ -262,6 +264,9 @@ class _PortfolioPageState extends State<PortfolioPage> {
       await _refresh();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Rebuilt $basketName from $importedCount fills. Holdings now match the uploaded tradebook quantities.')));
     } catch (error) {
+      if (rollbackBackup != null) {
+        try { await _ledger.restoreDatabaseBytes(rollbackBackup); } catch (_) { }
+      }
       if (mounted) setState(() => _error = 'Could not reconcile $basketName: $error');
       await _refresh();
     }

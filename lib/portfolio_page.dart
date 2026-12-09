@@ -215,12 +215,14 @@ class _PortfolioPageState extends State<PortfolioPage> {
       final simulated = <String, int>{};
       for (final trade in trades) {
         final symbol = trade.symbol.toUpperCase();
+        final exchange = trade.exchange.isEmpty ? 'NSE' : trade.exchange.toUpperCase();
+        final securityKey = '$exchange::$symbol';
         final qty = trade.quantity.round();
-        final current = simulated[symbol] ?? 0;
+        final current = simulated[securityKey] ?? 0;
         if (trade.side == 'sell' && current < qty) {
           throw StateError('History for $symbol sells shares before enough buys are present. Upload the complete history from the first acquisition.');
         }
-        simulated[symbol] = trade.side == 'buy' ? current + qty : current - qty;
+        simulated[securityKey] = trade.side == 'buy' ? current + qty : current - qty;
       }
       rollbackBackup = await _ledger.exportDatabaseBytes();
       await _ledger.resetBasketForTradebookImport(basketId);
@@ -229,15 +231,16 @@ class _PortfolioPageState extends State<PortfolioPage> {
         final trade = trades[i];
         final symbol = trade.symbol.toUpperCase();
         final company = await NseSymbolLookup.nameForSymbol(symbol) ?? symbol;
+        final exchange = trade.exchange.isEmpty ? 'NSE' : trade.exchange.toUpperCase();
         final ref = trade.tradeId.trim().isNotEmpty
-            ? 'ZERODHA-$basketId-$symbol-${trade.tradeId.trim()}'
-            : 'ZERODHA-$basketId-$symbol-${trade.tradeDate.toIso8601String()}-${trade.executionTime?.microsecondsSinceEpoch ?? i}';
+            ? 'ZERODHA-$basketId-$exchange-$symbol-${trade.tradeId.trim()}'
+            : 'ZERODHA-$basketId-$exchange-$symbol-${trade.tradeDate.toIso8601String()}-${trade.executionTime?.microsecondsSinceEpoch ?? i}';
         final added = await _ledger.importHistoricalTrade(
           transactionId: 'HIST-$basketId-$i',
           sourceTradeId: ref,
           basketId: basketId,
           symbol: symbol,
-          exchange: trade.exchange.isEmpty ? 'NSE' : trade.exchange,
+          exchange: exchange,
           side: trade.side,
           quantity: trade.quantity.round(),
           price: trade.price,
@@ -250,10 +253,12 @@ class _PortfolioPageState extends State<PortfolioPage> {
       await _ledger.reconcileBasketPositions(
         basketId: basketId,
         positions: imported.positions.map((position) {
-          final trade = trades.firstWhere((t) => t.symbol.toUpperCase() == position.symbol.toUpperCase());
+          final trade = trades.firstWhere((t) =>
+              t.symbol.toUpperCase() == position.symbol.toUpperCase() &&
+              (t.exchange.isEmpty ? 'NSE' : t.exchange.toUpperCase()) == position.exchange.toUpperCase());
           return <String, Object?>{
             'symbol': position.symbol,
-            'exchange': trade.exchange.isEmpty ? 'NSE' : trade.exchange,
+            'exchange': position.exchange,
             'quantity': position.netQuantity.round(),
             'average_cost': position.averageCost,
             'company_name': position.symbol,

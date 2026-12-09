@@ -582,6 +582,22 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       return;
     }
 
+    // A tradebook must contain the full long-position history from the
+    // investment start date. Reject incomplete SELL-first sequences before
+    // creating a basket, rather than saving a partially imported ledger.
+    final runningQuantity = <String, double>{};
+    for (final trade in _importedTradeRows) {
+      final symbol = trade.symbol.toUpperCase();
+      final current = runningQuantity[symbol] ?? 0;
+      if (trade.side == 'sell' && current + 0.000001 < trade.quantity) {
+        setState(() => _error =
+            'Tradebook history for $symbol starts with a sell or is missing earlier buys. Upload the full tradebook from the date you started investing in this basket.');
+        return;
+      }
+      runningQuantity[symbol] =
+          trade.side == 'buy' ? current + trade.quantity : current - trade.quantity;
+    }
+
     final id = DateTime.now().microsecondsSinceEpoch.toString();
     final saved = _SavedBasket(
       id,

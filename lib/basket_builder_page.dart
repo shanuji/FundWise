@@ -610,16 +610,6 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       // Import every dated fill into this basket, not just a closing-position
       // snapshot. Tradebook fills are basket-scoped and idempotent on re-import.
       var importedTrades = 0;
-      if (_tradebookPositions.isNotEmpty) {
-        final symbolNames = <String, String>{};
-        for (final position in _tradebookPositions) {
-          symbolNames[position.symbol] =
-              await NseSymbolLookup.nameForSymbol(position.symbol) ?? position.symbol;
-        }
-        for (var index = 0; index < _tradebookPositions.length; index++) {
-          // The trade rows are retained by the import result below.
-        }
-      }
       for (var index = 0; index < _importedTradeRows.length; index++) {
         final trade = _importedTradeRows[index];
         if (trade.quantity != trade.quantity.roundToDouble()) {

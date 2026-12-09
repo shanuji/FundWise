@@ -5,6 +5,7 @@ import 'data/basktiq_ledger.dart';
 import 'market_data/yahoo_nse_price_provider.dart';
 import 'trade_performance_engine.dart';
 import 'tradebook_importer.dart';
+import 'nse_symbol_lookup.dart';
 
 const _ink = Color(0xFF0B1B35);
 const _blue = Color(0xFF126A91);

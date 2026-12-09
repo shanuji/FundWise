@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 
 import 'data/basktiq_ledger.dart';
 import 'market_data/yahoo_nse_price_provider.dart';
 import 'trade_performance_engine.dart';
+import 'tradebook_importer.dart';
 
 const _ink = Color(0xFF0B1B35);
 const _blue = Color(0xFF126A91);
@@ -88,6 +90,77 @@ class _PortfolioPageState extends State<PortfolioPage> {
       }
     } catch (e) {
       if (mounted) setState(() { _loading = false; _quotesLoading = false; _error = e.toString(); });
+    }
+  }
+
+  Future<void> _importIntoBasket(String basketId, String basketName) async {
+    try {
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['xlsx'],
+        withData: true,
+      );
+      if (picked == null) return;
+      final bytes = picked.files.single.bytes;
+      if (bytes == null) throw const FormatException('Could not read the selected Excel file.');
+      final imported = TradebookImport.parseXlsx(bytes);
+      final trades = [...imported.trades]..sort((a, b) =>
+          (a.executionTime ?? a.tradeDate).compareTo(b.executionTime ?? b.tradeDate));
+      if (trades.isEmpty) throw const FormatException('No valid trade rows found.');
+      final existing = await _ledger.basketTransactions(basketId);
+      final currentQty = <String, int>{};
+      for (final row in existing) {
+        final symbol = (row['symbol'] as String).toUpperCase();
+        final side = (row['side'] as String).toUpperCase();
+        final qty = (row['quantity'] as num).toInt();
+        if (side == 'BUY' || side == 'OPENING' || side == 'TRANSFER_IN') {
+          currentQty[symbol] = (currentQty[symbol] ?? 0) + qty;
+        } else if (side == 'SELL' || side == 'TRANSFER_OUT') {
+          currentQty[symbol] = (currentQty[symbol] ?? 0) - qty;
+        }
+      }
+      // Validate the combined existing + imported sequence before writing.
+      final simulated = Map<String, int>.from(currentQty);
+      for (final trade in trades) {
+        final symbol = trade.symbol.toUpperCase();
+        final current = simulated[symbol] ?? 0;
+        if (trade.side == 'sell' && current < trade.quantity.round()) {
+          throw StateError('The $basketName basket has insufficient $symbol shares for this imported SELL. Select the correct basket or import the missing earlier buys first.');
+        }
+        simulated[symbol] = trade.side == 'buy'
+            ? current + trade.quantity.round()
+            : current - trade.quantity.round();
+      }
+      var importedCount = 0;
+      for (var i = 0; i < trades.length; i++) {
+        final trade = trades[i];
+        if (trade.quantity != trade.quantity.roundToDouble()) {
+          throw StateError('Fractional quantity found for ${trade.symbol}.');
+        }
+        final symbol = trade.symbol.toUpperCase();
+        final company = await NseSymbolLookup.nameForSymbol(symbol) ?? symbol;
+        final ref = 'BASKET-$basketId-$symbol-${trade.tradeId.trim().isEmpty ? '${trade.tradeDate.toIso8601String()}-$i' : trade.tradeId.trim()}-$i';
+        final added = await _ledger.importHistoricalTrade(
+          transactionId: 'HIST-$basketId-$i-${DateTime.now().microsecondsSinceEpoch}',
+          sourceTradeId: ref,
+          basketId: basketId,
+          symbol: symbol,
+          exchange: trade.exchange.isEmpty ? 'NSE' : trade.exchange,
+          side: trade.side,
+          quantity: trade.quantity.round(),
+          price: trade.price,
+          executedAt: trade.executionTime ?? trade.tradeDate,
+          companyName: company,
+          isin: trade.isin.isEmpty ? null : trade.isin,
+        );
+        if (added) importedCount++;
+      }
+      await _refresh();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Imported $importedCount dated fills into $basketName. Holdings and trade performance refreshed.')),
+      );
+    } catch (error) {
+      if (mounted) setState(() => _error = 'Could not import into $basketName: $error');
     }
   }
 
@@ -304,6 +377,11 @@ class _PortfolioPageState extends State<PortfolioPage> {
               ]),
               const SizedBox(height: 10),
               Text('Trade XIRR uses dated buys, sells and current value; it excludes deposits, withdrawals and broker charges not present in the tradebook.', style: TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+              Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(
+                onPressed: () => _importIntoBasket(id, basket['name'] as String),
+                icon: const Icon(Icons.file_upload_outlined),
+                label: const Text('Import / update tradebook'),
+              )),
               const Divider(height: 22),
               if (lines.isEmpty)
                 const Text('No shares recorded in this basket yet.')

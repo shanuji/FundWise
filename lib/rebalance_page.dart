@@ -26,6 +26,7 @@ class _RebalancePageState extends State<RebalancePage> {
   final _priceProvider = YahooNsePriceProvider();
   final _cash = TextEditingController(text: '0');
   final Map<String, TextEditingController> _prices = {};
+  final Map<String, TextEditingController> _shareQuantities = {};
   List<Map<String, Object?>> _baskets = [];
   List<Map<String, Object?>> _targets = [];
   List<Map<String, Object?>> _holdings = [];
@@ -49,6 +50,7 @@ class _RebalancePageState extends State<RebalancePage> {
     _priceProvider.close();
     _cash.dispose();
     for (final c in _prices.values) { c.dispose(); }
+    for (final c in _shareQuantities.values) { c.dispose(); }
     super.dispose();
   }
 
@@ -80,8 +82,10 @@ class _RebalancePageState extends State<RebalancePage> {
     }
     for (final symbol in symbols) {
       _prices.putIfAbsent(symbol, () => TextEditingController());
+      _shareQuantities.putIfAbsent(symbol, () => TextEditingController());
     }
     if (!mounted) return;
+    for (final controller in _shareQuantities.values) { controller.clear(); }
     setState(() {
       _targets = targets;
       _holdings = holdings;
@@ -154,6 +158,7 @@ class _RebalancePageState extends State<RebalancePage> {
         };
         for (final symbol in symbols) {
           _prices.putIfAbsent(symbol, () => TextEditingController());
+          _shareQuantities.putIfAbsent(symbol, () => TextEditingController());
         }
         setState(() {
           _targets = extracted;
@@ -358,7 +363,15 @@ class _RebalancePageState extends State<RebalancePage> {
                 ButtonSegment(value: true, label: Text('Shares')),
               ],
               selected: {_showShares},
-              onSelectionChanged: (value) => setState(() { _showShares = value.first; }),
+              onSelectionChanged: (value) => setState(() {
+              _showShares = value.first;
+              if (_showShares) {
+                for (final row in _targets) {
+                  final symbol = (row['symbol'] as String).toUpperCase();
+                  _shareQuantities[symbol]?.text = (_targetQuantity(row) ?? 0).toString();
+                }
+              }
+            }),
             ),
             const SizedBox(height: 8),
             ..._targets.asMap().entries.map((entry) {
@@ -369,25 +382,30 @@ class _RebalancePageState extends State<RebalancePage> {
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Row(children: [
                   Expanded(flex: 5, child: Text('${row['company_name']}\n$symbol', style: const TextStyle(fontWeight: FontWeight.w700, color: _navy))),
-                  SizedBox(width: 88, child: TextFormField(
-                    key: ValueKey('${_showShares ? 'shares' : 'weight'}-$symbol-${row['target_weight']}'),
-                    initialValue: _showShares ? (quantity?.toString() ?? '') : (row['target_weight'] as num).toStringAsFixed(2),
-                    keyboardType: _showShares ? TextInputType.number : const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(suffixText: _showShares ? 'qty' : '%', isDense: true),
-                    onChanged: (value) {
-                      if (_showShares) {
-                        final shares = int.tryParse(value);
-                        final total = _targetPortfolioValue();
-                        final price = double.tryParse(_prices[symbol]?.text.trim() ?? '');
-                        if (shares == null || shares < 0 || total <= 0 || price == null || price <= 0) return;
-                        setState(() { row['target_weight'] = shares * price / total * 99; _plan = null; _weightingMode = 'Custom weighted'; });
-                      } else {
-                        final weight = double.tryParse(value);
-                        if (weight == null || weight <= 0 || weight > 99) return;
-                        setState(() { row['target_weight'] = weight; _plan = null; _weightingMode = 'Custom weighted'; });
-                      }
-                    },
-                  )),
+                  SizedBox(width: 88, child: _showShares
+                    ? TextField(
+                        controller: _shareQuantities[symbol.toUpperCase()],
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(suffixText: 'qty', isDense: true),
+                        onChanged: (value) {
+                          final shares = int.tryParse(value);
+                          final total = _targetPortfolioValue();
+                          final price = double.tryParse(_prices[symbol.toUpperCase()]?.text.trim() ?? '');
+                          if (shares == null || shares < 0 || total <= 0 || price == null || price <= 0) return;
+                          setState(() { row['target_weight'] = shares * price / total * 99; _plan = null; _weightingMode = 'Custom weighted'; });
+                        },
+                      )
+                    : TextFormField(
+                        key: ValueKey('weight-$symbol-${row['target_weight']}'),
+                        initialValue: (row['target_weight'] as num).toStringAsFixed(2),
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(suffixText: '%', isDense: true),
+                        onChanged: (value) {
+                          final weight = double.tryParse(value);
+                          if (weight == null || weight <= 0 || weight > 99) return;
+                          setState(() { row['target_weight'] = weight; _plan = null; _weightingMode = 'Custom weighted'; });
+                        },
+                      )),
                   const SizedBox(width: 10),
                   Expanded(flex: 3, child: Text(quantity == null ? '— shares' : (_showShares ? 'Target qty' : '$quantity shares'), textAlign: TextAlign.end, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _blue))),
                 ]),

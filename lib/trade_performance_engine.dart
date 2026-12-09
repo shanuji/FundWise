@@ -70,14 +70,19 @@ class TradePerformanceEngine {
         if (remaining > 0.0000001) {
           throw StateError('TRANSFER_OUT exceeds FIFO lots for $symbol. Check the basket ledger history.');
         }
+        // A basket-only calculation sees the OUT row without its destination
+        // row. The portfolio calculation sees both and carries exact lots.
         pendingTransfers[transferKey] = movedLots;
       } else if (side == 'TRANSFER_IN') {
         final transferKey = (row['id'] as String).replaceFirst(RegExp(r'-IN$'), '');
         final movedLots = pendingTransfers.remove(transferKey);
         if (movedLots == null) {
-          throw StateError('Matching TRANSFER_OUT is missing for transfer $transferKey.');
+          // Basket-only performance cannot see the source basket's lot rows;
+          // the ledger records the source's weighted-average cost on the IN.
+          book.add(_Lot(quantity, price));
+        } else {
+          book.addAll(movedLots);
         }
-        book.addAll(movedLots);
       } else {
         var remaining = quantity;
         var cost = 0.0;
@@ -97,9 +102,6 @@ class TradePerformanceEngine {
       }
     }
 
-    if (pendingTransfers.isNotEmpty) {
-      throw StateError('One or more internal transfers are missing their matching ledger row.');
-    }
     final end = valuationDate ?? DateTime.now();
     if (endingMarketValue > 0 && flows.isNotEmpty) {
       flows.add((date: end, amount: endingMarketValue));

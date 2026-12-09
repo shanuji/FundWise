@@ -490,12 +490,16 @@ class _PortfolioPageState extends State<PortfolioPage> {
                   final quantity = (line['quantity'] as num).toInt();
                   final price = _prices[symbol];
                   final cost = (line['average_cost'] as num).toDouble();
+                  final allBasketPricesAvailable = lines.every(
+                    (row) => _prices[row['symbol'].toString()] != null);
                   final totalValue = lines.fold<double>(0, (sum, row) {
                     final q = (row['quantity'] as num).toDouble();
                     return sum + q * (_prices[row['symbol'].toString()] ?? 0);
                   });
-                  final currentWeight = price == null || totalValue <= 0
-                      ? null : price * quantity / totalValue * 100;
+                  final currentWeight = !allBasketPricesAvailable ||
+                          price == null || totalValue <= 0
+                      ? null
+                      : price * quantity / totalValue * 100;
                   final matchingTargets = (_targets[id] ?? const <Map<String, Object?>>[])
                       .where((row) => row['symbol'].toString().toUpperCase() == symbol.toUpperCase());
                   final target = matchingTargets.isEmpty ? null : matchingTargets.first;

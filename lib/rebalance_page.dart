@@ -411,10 +411,37 @@ class _RebalancePageState extends State<RebalancePage> {
                         decoration: const InputDecoration(suffixText: 'qty', isDense: true),
                         onChanged: (value) {
                           final shares = int.tryParse(value);
-                          final total = _targetPortfolioValue();
-                          final price = double.tryParse(_prices[symbol.toUpperCase()]?.text.trim() ?? '');
-                          if (shares == null || shares < 0 || total <= 0 || price == null || price <= 0) return;
-                          setState(() { row['target_weight'] = shares * price / total * 100; _plan = null; _weightingMode = 'Custom weighted'; });
+                          if (shares == null || shares < 0) return;
+                          final values = <String, double>{};
+                          var totalValue = 0.0;
+                          for (final target in _targets) {
+                            final targetSymbol = (target['symbol'] as String).toUpperCase();
+                            final price = double.tryParse(_prices[targetSymbol]?.text.trim() ?? '');
+                            if (price == null || !price.isFinite || price <= 0) return;
+                            final quantity = targetSymbol == symbol.toUpperCase()
+                                ? shares
+                                : int.tryParse(_shareQuantities[targetSymbol]?.text.trim() ?? '') ??
+                                    _targetQuantity(target) ?? 0;
+                            final value = quantity * price;
+                            values[targetSymbol] = value;
+                            totalValue += value;
+                          }
+                          if (totalValue <= 0) return;
+                          setState(() {
+                            for (final target in _targets) {
+                              final targetSymbol = (target['symbol'] as String).toUpperCase();
+                              target['target_weight'] = values[targetSymbol]! / totalValue * 100;
+                            }
+                            // Keep the displayed allocation at exactly 100% despite rounding drift.
+                            final sum = _targets.fold<double>(
+                              0, (total, target) => total + (target['target_weight'] as num).toDouble());
+                            if (_targets.isNotEmpty) {
+                              _targets.last['target_weight'] =
+                                  (_targets.last['target_weight'] as num).toDouble() + 100 - sum;
+                            }
+                            _plan = null;
+                            _weightingMode = 'Custom weighted';
+                          });
                         },
                       )
                     : TextFormField(

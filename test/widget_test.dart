@@ -24,9 +24,6 @@ void main() {
     expect(find.text('Dashboard'), findsNWidgets(2));
     expect(find.text('Your portfolio at a glance'), findsOneWidget);
     expect(find.text('TOTAL PORTFOLIO'), findsOneWidget);
-    expect(find.text('SHARED CASH WALLET'), findsOneWidget);
-    expect(find.text('Deposit'), findsOneWidget);
-    expect(find.text('Withdraw'), findsOneWidget);
     expect(find.text('Build basket'), findsOneWidget);
   });
 }

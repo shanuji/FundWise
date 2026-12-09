@@ -36,6 +36,7 @@ class ImportedTrade {
 
 class ImportedPosition {
   final String symbol;
+  final String exchange;
   final String isin;
   final double netQuantity;
   final double averageCost;
@@ -47,6 +48,7 @@ class ImportedPosition {
 
   const ImportedPosition({
     required this.symbol,
+    required this.exchange,
     required this.isin,
     required this.netQuantity,
     required this.averageCost,
@@ -190,7 +192,9 @@ class TradebookImport {
           symbol: symbol,
           isin: value(row, 'isin'),
           tradeDate: date!,
-          exchange: value(row, 'exchange'),
+          exchange: value(row, 'exchange').trim().isEmpty
+              ? 'NSE'
+              : value(row, 'exchange').trim().toUpperCase(),
           segment: value(row, 'segment'),
           series: value(row, 'series'),
           side: side,
@@ -230,7 +234,8 @@ class TradebookImport {
   static List<ImportedPosition> _buildPositions(List<ImportedTrade> trades) {
     final grouped = <String, List<ImportedTrade>>{};
     for (final trade in trades) {
-      grouped.putIfAbsent(trade.symbol, () => []).add(trade);
+      final key = '${trade.exchange.toUpperCase()}::${trade.symbol.toUpperCase()}';
+      grouped.putIfAbsent(key, () => []).add(trade);
     }
     final result = <ImportedPosition>[];
     for (final entry in grouped.entries) {
@@ -277,7 +282,8 @@ class TradebookImport {
       final netQuantity = openQuantity - shortQuantity;
       final averageCost = openQuantity > 0 ? cost / openQuantity : (shortQuantity > 0 ? shortValue / shortQuantity : 0.0);
       result.add(ImportedPosition(
-        symbol: entry.key,
+        symbol: ordered.first.symbol,
+        exchange: ordered.first.exchange,
         isin: ordered.first.isin,
         netQuantity: netQuantity,
         averageCost: averageCost,
@@ -288,7 +294,10 @@ class TradebookImport {
         tradeCount: ordered.length,
       ));
     }
-    result.sort((a, b) => a.symbol.compareTo(b.symbol));
+    result.sort((a, b) {
+      final bySymbol = a.symbol.compareTo(b.symbol);
+      return bySymbol != 0 ? bySymbol : a.exchange.compareTo(b.exchange);
+    });
     return result;
   }
 

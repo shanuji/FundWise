@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'data/basktiq_ledger.dart';
 import 'market_data/yahoo_nse_price_provider.dart';
+import 'trade_performance_engine.dart';
 
 const _ink = Color(0xFF0B1B35);
 const _blue = Color(0xFF126A91);
@@ -22,6 +23,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
   double _wallet = 0;
   double _available = 0;
   final Map<String, List<Map<String, Object?>>> _holdings = {};
+  final Map<String, List<Map<String, Object?>>> _transactions = {};
   final Map<String, double> _prices = {};
   bool _loading = true;
   bool _quotesLoading = false;
@@ -47,11 +49,13 @@ class _PortfolioPageState extends State<PortfolioPage> {
       final available = await _ledger.availableSharedCash();
       final baskets = await _ledger.listBaskets();
       final holdings = <String, List<Map<String, Object?>>>{};
+      final transactions = <String, List<Map<String, Object?>>>{};
       final symbols = <String>{};
       for (final basket in baskets) {
         final id = basket['id'] as String;
         final lines = await _ledger.basketHoldings(id);
         holdings[id] = lines;
+        transactions[id] = await _ledger.basketTransactions(id);
         symbols.addAll(lines.map((line) => line['symbol'].toString()));
       }
       if (mounted) {
@@ -62,6 +66,9 @@ class _PortfolioPageState extends State<PortfolioPage> {
           _holdings
             ..clear()
             ..addAll(holdings);
+          _transactions
+            ..clear()
+            ..addAll(transactions);
           _loading = false;
           _quotesLoading = true;
         });
@@ -283,10 +290,15 @@ class _PortfolioPageState extends State<PortfolioPage> {
               const SizedBox(height: 12),
               Row(children: [
                 Expanded(child: _metric('Unrealised P&L', pnl == null ? '—' : _money(pnl), color: pnl == null ? null : pnl >= 0 ? _green : _red)),
-                Expanded(child: _metric('Return', percent == null ? '—' : '${percent.toStringAsFixed(2)}%', color: percent == null ? null : percent >= 0 ? _green : _red)),
+                Expanded(child: _metric('Realised P&L', _money(_performance(id, market).realisedPnl), color: _performance(id, market).realisedPnl >= 0 ? _green : _red)),
+              ]),
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(child: _metric('Unrealised return', percent == null ? '—' : '${percent.toStringAsFixed(2)}%', color: percent == null ? null : percent >= 0 ? _green : _red)),
+                Expanded(child: _metric('Trade XIRR', _performance(id, market).xirrPercent == null ? '—' : '${_performance(id, market).xirrPercent!.toStringAsFixed(2)}%')),
               ]),
               const SizedBox(height: 10),
-              Text('XIRR: —  ·  Requires reconciled dated cash flows', style: TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+              Text('Trade XIRR uses dated buys, sells and current value; it excludes deposits, withdrawals and broker charges not present in the tradebook.', style: TextStyle(fontSize: 11, color: Color(0xFF58738B))),
               const Divider(height: 22),
               if (lines.isEmpty)
                 const Text('No shares recorded in this basket yet.')
@@ -311,6 +323,12 @@ class _PortfolioPageState extends State<PortfolioPage> {
       ),
     );
   }
+
+  TradePerformance _performance(String basketId, double marketValue) =>
+      TradePerformanceEngine.calculate(
+        transactions: _transactions[basketId] ?? const [],
+        endingMarketValue: marketValue,
+      );
 
   Widget _metric(String label, String value, {Color? color}) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,

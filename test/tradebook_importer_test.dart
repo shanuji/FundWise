@@ -148,6 +148,20 @@ void main() {
     expect(imported.positions.single.realisedPnl, closeTo(2.6666667, 0.0001));
   });
 
+  test('flags duplicate broker trade IDs instead of double-counting fills', () {
+    final book = Excel.createExcel();
+    final sheet = book['Trades'];
+    _appendRow(sheet, ['Symbol', 'Trade Date', 'Exchange', 'Trade Type', 'Quantity', 'Price', 'Trade ID']);
+    _appendRow(sheet, ['ABC', '2026-01-01', 'NSE', 'buy', 10, 100, 'DUP-1']);
+    _appendRow(sheet, ['ABC', '2026-01-01', 'NSE', 'buy', 10, 100, 'DUP-1']);
+
+    final imported = TradebookImport.parseXlsx(Uint8List.fromList(book.encode()!));
+    expect(imported.trades, hasLength(1));
+    expect(imported.positions.single.netQuantity, 10);
+    expect(imported.skippedRows, 1);
+    expect(imported.skippedRowDetails.single, contains('duplicate trade reference DUP-1'));
+  });
+
   test('rejects workbooks without tradebook headers', () {
     final book = Excel.createExcel();
     _appendRow(book['Sheet1'], ['Name', 'Value']);

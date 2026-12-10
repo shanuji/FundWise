@@ -201,6 +201,7 @@ class TradebookImport {
 
     final trades = <ImportedTrade>[];
     final skippedRowDetails = <String>[];
+    var completePerTradeCharges = sections.every((s) => s.headers.containsKey('charges'));
     for (final section in sections) {
       String value(List<Data?> row, String key) {
         final index = section.headers[key];
@@ -220,16 +221,21 @@ class TradebookImport {
         final date = parseDate(value(row, 'trade date'));
         final quantity = _number(value(row, 'quantity'));
         final price = _number(value(row, 'price'));
-        final rowCharges = _number(value(row, 'charges'));
+        final rawCharges = value(row, 'charges').replaceAll(',', '').trim();
+        final parsedCharges = double.tryParse(rawCharges);
+        final validCharges = rawCharges.isNotEmpty &&
+            parsedCharges != null && parsedCharges.isFinite && parsedCharges >= 0;
+        final rowCharges = validCharges ? parsedCharges : 0.0;
         final issues = <String>[];
         if (symbol.isEmpty) issues.add('missing symbol');
         if (side.isEmpty) issues.add('unsupported trade type');
         if (date == null) issues.add('invalid trade date');
         if (!quantity.isFinite || quantity <= 0) issues.add('invalid quantity');
         if (!price.isFinite || price <= 0) issues.add('invalid price');
-        if (section.headers.containsKey('charges') &&
-            (!rowCharges.isFinite || rowCharges < 0)) {
-          issues.add('invalid charges');
+        if (symbol.isNotEmpty && side.isNotEmpty && date != null &&
+            quantity.isFinite && quantity > 0 && price.isFinite && price > 0 &&
+            !validCharges) {
+          completePerTradeCharges = false;
         }
         if (issues.isNotEmpty) {
           skippedRowDetails.add('${section.sheetName} row ${rowIndex + 1}: ${issues.join(', ')}');
@@ -247,9 +253,7 @@ class TradebookImport {
           side: side,
           quantity: quantity,
           price: price,
-          charges: sections.every((s) => s.headers.containsKey('charges'))
-              ? rowCharges
-              : 0,
+          charges: rowCharges,
           tradeId: value(row, 'trade id'),
           orderId: value(row, 'order id'),
           executionTime: parseExecutionTime(value(row, 'order execution time'), date),
@@ -262,6 +266,15 @@ class TradebookImport {
             ? 'No valid buy/sell trade rows were found; ${skippedRowDetails.length} candidate rows were skipped.'
             : 'No valid buy/sell trade rows were found.',
       );
+    }
+
+    // A partially populated charges column is not reliable: discard all row
+    // charges and ask for one aggregate total rather than silently understating
+    // charges or mixing partial row values with an aggregate amount.
+    if (!completePerTradeCharges) {
+      for (var i = 0; i < trades.length; i++) {
+        trades[i] = trades[i].copyWith(charges: 0);
+      }
     }
 
     trades.sort((a, b) {
@@ -278,7 +291,7 @@ class TradebookImport {
       fromDate: dates.first,
       toDate: dates.last,
       skippedRowDetails: skippedRowDetails,
-      hasPerTradeCharges: sections.every((s) => s.headers.containsKey('charges')),
+      hasPerTradeCharges: completePerTradeCharges,
     );
   }
 

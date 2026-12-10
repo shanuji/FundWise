@@ -204,7 +204,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
             content: SizedBox(
               width: double.maxFinite,
               child: SingleChildScrollView(
-                child: SelectableText(imported.skippedRowDetails.join('\\n')),
+                child: SelectableText(imported.skippedRowDetails.join('\n')),
               ),
             ),
             actions: [

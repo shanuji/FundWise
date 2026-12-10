@@ -136,8 +136,8 @@ void main() {
 
 
   test('parses UTF-8 CSV tradebooks using the same import validation', () {
-    const csv = '\\uFEFFTrading Symbol,Trade Date,Exchange,Transaction Type,Qty,Trade Price,Total Charges\\r\\n'
-        'ABC,2026-01-01,NSE,BUY,3,125.50,2.50\\r\\n'
+    const csv = '\uFEFFTrading Symbol,Trade Date,Exchange,Transaction Type,Qty,Trade Price,Total Charges\r\n'
+        'ABC,2026-01-01,NSE,BUY,3,125.50,2.50\r\n'
         'ABC,2026-01-02,NSE,SELL,1,130.00,1.00';
     final imported = TradebookImport.parseCsv(
       Uint8List.fromList(utf8.encode(csv)),

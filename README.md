@@ -30,6 +30,7 @@ BasktIQ is an Android-first, local-first smallcase-style equity basket builder a
 - Imported FIFO realised P&L and charge-adjusted cost basis are estimates from the available trade rows. Reconcile against the broker's contract notes and tax reports before relying on them.
 - OCR output, ticker matches and prices must be checked before trading.
 - Yahoo Finance NSE/BSE quotes are unofficial and may be delayed, unavailable or rate-limited. BSE support depends on Yahoo having a matching .BO listing. Verify prices in your broker app.
+- Portfolio XIRR is withheld when any holding lacks a usable quote; realised FIFO P&L remains available. This avoids presenting a partial market valuation as a complete return.
 - The app does not yet connect to a broker for order placement.
 - User data is stored locally on the device. Keep an independent backup before changing devices or reinstalling.
 

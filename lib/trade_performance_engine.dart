@@ -19,7 +19,7 @@ class _Lot {
 class TradePerformanceEngine {
   static TradePerformance calculate({
     required List<Map<String, Object?>> transactions,
-    required double endingMarketValue,
+    required double? endingMarketValue,
     DateTime? valuationDate,
   }) {
     final rows = [...transactions]..sort((a, b) {
@@ -110,7 +110,7 @@ class TradePerformanceEngine {
     }
 
     final end = valuationDate ?? DateTime.now();
-    if (endingMarketValue > 0 && flows.isNotEmpty) {
+    if (endingMarketValue != null && endingMarketValue > 0 && flows.isNotEmpty) {
       flows.add((date: end, amount: endingMarketValue));
     }
     return TradePerformance(realisedPnl: realised, xirrPercent: _xirr(flows));

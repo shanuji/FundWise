@@ -15,7 +15,7 @@ BasktIQ is an Android-first, local-first smallcase-style equity basket builder a
 - Full and buy-only rebalance previews, including visible liquidation rows for holdings removed from the target.
 - Indicative quote refresh through unofficial Yahoo Finance NSE (.NS) and BSE (.BO) endpoints. Quotes are keyed by exchange plus symbol so same-named NSE/BSE listings are never mixed. This is not an exchange-licensed or guaranteed real-time feed.
 - CSV and XLSX tradebook parsing with multi-worksheet header detection, timestamp/currency header aliases, FIFO position reconstruction and row-level diagnostics.
-- Tradebook import preview that blocks commit when candidate rows are skipped, with basket-history rollback protection.
+- Tradebook import preview that blocks commit when candidate rows are skipped; confirmed imports atomically replace the selected basket's holdings and trade history, so an interrupted or invalid import cannot leave a half-rebuilt ledger.
 - Per-trade charges where available; otherwise a user-entered contract-note total is allocated across fills by turnover (an estimate per fill).
 - Local SQLite ledger for trades, wallet movements, basket holdings and target history.
 
@@ -25,7 +25,7 @@ BasktIQ is an Android-first, local-first smallcase-style equity basket builder a
 - Holdings are isolated by basket; the same security may be held independently in more than one basket.
 - Cash is shared across baskets. Reservations are deducted from available cash.
 - Ledger holdings currently use aggregate weighted-average cost for the visible holding cost basis; the performance engine reconstructs FIFO realised P&L from ledger transactions. This is not a substitute for a broker tax-lot statement.
-- Saving a basket created from a tradebook seeds its current open positions as opening balances. It does not yet replay every historical trade into the basket ledger or reconcile realised P&L/XIRR.
+- A tradebook import is a full-history replacement for the selected basket, not an incremental append: upload the complete history from the first acquisition date. Other baskets and shared cash are left unchanged. The ledger replacement is one SQLite transaction, and failed imports roll back without leaving partial holdings or trade rows.
 - Aggregate contract-note charges are allocated by turnover when per-trade charges are unavailable; per-fill allocation is approximate. Importing a CSV/XLSX tradebook is supported; Zerodha contract-note PDF parsing is not yet implemented.
 - Imported FIFO realised P&L and charge-adjusted cost basis are estimates from the available trade rows. Reconcile against the broker's contract notes and tax reports before relying on them.
 - OCR output, ticker matches and prices must be checked before trading.

@@ -5,6 +5,7 @@ BasktIQ is an Android-first, local-first smallcase-style equity basket builder a
 ## Implemented foundation
 
 - Financial dashboard with invested cost, indicative market value, unrealised P&L and return summaries, plus per-basket breakdowns.
+- Settings page showing local database status, the absence of a configured BasktIQ server or broker connection, and a live test of the public Yahoo Finance quote source.
 - Shared wallet deposit and withdrawal controls with reserved-cash protection.
 - Multiple baskets with independently tracked holdings and cost basis.
 - One shared cash wallet, with reservations to prevent proposed plans from spending the same cash twice.

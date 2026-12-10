@@ -189,6 +189,27 @@ class _PortfolioPageState extends State<PortfolioPage> {
       final bytes = picked.files.single.bytes;
       if (bytes == null) throw const FormatException('Could not read the selected Excel file.');
       var imported = TradebookImport.parseXlsx(bytes);
+      if (imported.skippedRows > 0) {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text('Tradebook needs attention (${imported.skippedRows} rows)'),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: SelectableText(imported.skippedRowDetails.join('\\n')),
+              ),
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Close and fix file'),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
       if (!imported.hasPerTradeCharges) {
         final chargesController = TextEditingController();
         final totalCharges = await showDialog<double>(

@@ -95,6 +95,21 @@ void main() {
     expect(imported.positions.single.realisedPnl, lessThan(80));
   });
 
+
+  test('blank per-trade charges column falls back to aggregate charges', () {
+    final book = Excel.createExcel();
+    final sheet = book['Trades'];
+    _appendRow(sheet, ['Symbol', 'Trade Date', 'Exchange', 'Trade Type', 'Quantity', 'Price', 'Total Charges']);
+    _appendRow(sheet, ['ABC', '2026-01-01', 'NSE', 'buy', 10, 100, 10]);
+    _appendRow(sheet, ['ABC', '2026-01-02', 'NSE', 'sell', 4, 120, '']);
+
+    final parsed = TradebookImport.parseXlsx(Uint8List.fromList(book.encode()!));
+    expect(parsed.hasPerTradeCharges, isFalse);
+    expect(parsed.trades.every((trade) => trade.charges == 0), isTrue);
+    final imported = parsed.withTotalCharges(14);
+    expect(imported.trades.fold<double>(0, (sum, trade) => sum + trade.charges), closeTo(14, 0.0001));
+  });
+
   test('rejects workbooks without tradebook headers', () {
     final book = Excel.createExcel();
     _appendRow(book['Sheet1'], ['Name', 'Value']);

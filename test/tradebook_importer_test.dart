@@ -148,6 +148,19 @@ void main() {
     expect(imported.positions.single.realisedPnl, closeTo(2.6666667, 0.0001));
   });
 
+  test('preserves source row order when fills share the same timestamp', () {
+    final book = Excel.createExcel();
+    final sheet = book['Trades'];
+    _appendRow(sheet, ['Symbol', 'Trade Date', 'Exchange', 'Trade Type', 'Quantity', 'Price', 'Trade ID']);
+    _appendRow(sheet, ['ABC', '2026-01-01', 'NSE', 'buy', 5, 100, 'ROW-1']);
+    _appendRow(sheet, ['ABC', '2026-01-01', 'NSE', 'sell', 2, 110, 'ROW-2']);
+
+    final imported = TradebookImport.parseXlsx(Uint8List.fromList(book.encode()!));
+    expect(imported.trades.map((trade) => trade.tradeId), ['ROW-1', 'ROW-2']);
+    expect(imported.positions.single.netQuantity, 3);
+    expect(imported.positions.single.realisedPnl, 20);
+  });
+
   test('flags duplicate broker trade IDs instead of double-counting fills', () {
     final book = Excel.createExcel();
     final sheet = book['Trades'];

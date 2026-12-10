@@ -67,6 +67,34 @@ void main() {
     expect(bse.averageCost, 105);
   });
 
+
+  test('reads per-trade charges and deducts them from FIFO realised P&L', () {
+    final book = Excel.createExcel();
+    final sheet = book['Trades'];
+    _appendRow(sheet, ['Symbol', 'Trade Date', 'Exchange', 'Trade Type', 'Quantity', 'Price', 'Charges']);
+    _appendRow(sheet, ['ABC', '2026-01-01', 'NSE', 'buy', 10, 100, 10]);
+    _appendRow(sheet, ['ABC', '2026-01-02', 'NSE', 'sell', 4, 120, 4]);
+
+    final imported = TradebookImport.parseXlsx(Uint8List.fromList(book.encode()!));
+    expect(imported.hasPerTradeCharges, isTrue);
+    expect(imported.positions.single.averageCost, closeTo(101, 0.0001));
+    expect(imported.positions.single.realisedPnl, closeTo(72, 0.0001));
+  });
+
+  test('allocates contract-note total charges over fills by gross turnover', () {
+    final book = Excel.createExcel();
+    final sheet = book['Trades'];
+    _appendRow(sheet, ['Symbol', 'Trade Date', 'Exchange', 'Trade Type', 'Quantity', 'Price']);
+    _appendRow(sheet, ['ABC', '2026-01-01', 'NSE', 'buy', 10, 100]);
+    _appendRow(sheet, ['ABC', '2026-01-02', 'NSE', 'sell', 4, 120]);
+
+    final parsed = TradebookImport.parseXlsx(Uint8List.fromList(book.encode()!));
+    expect(parsed.hasPerTradeCharges, isFalse);
+    final imported = parsed.withTotalCharges(14);
+    expect(imported.trades.fold<double>(0, (sum, trade) => sum + trade.charges), closeTo(14, 0.0001));
+    expect(imported.positions.single.realisedPnl, lessThan(80));
+  });
+
   test('rejects workbooks without tradebook headers', () {
     final book = Excel.createExcel();
     _appendRow(book['Sheet1'], ['Name', 'Value']);

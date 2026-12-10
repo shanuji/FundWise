@@ -17,6 +17,18 @@ void main() {
     expect(NseSymbolLookup.knownSymbol('Gland Pharma Ltd'), 'GLAND');
   });
 
+  testWidgets('settings shows local storage and connection status', (tester) async {
+    await tester.pumpWidget(const BasktIQApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('App status, data and connectivity'), findsOneWidget);
+    expect(find.text('BasktIQ server sync'), findsOneWidget);
+    expect(find.text('Not configured'), findsOneWidget);
+    expect(find.text('Test market-data connection'), findsOneWidget);
+  });
+
   testWidgets('BasktIQ overview renders the basket-building workflow', (tester) async {
     await tester.pumpWidget(const BasktIQApp());
     await tester.pumpAndSettle();

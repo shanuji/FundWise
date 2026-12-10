@@ -113,7 +113,10 @@ class TradePerformanceEngine {
     if (endingMarketValue != null && endingMarketValue > 0 && flows.isNotEmpty) {
       flows.add((date: end, amount: endingMarketValue));
     }
-    return TradePerformance(realisedPnl: realised, xirrPercent: _xirr(flows));
+    return TradePerformance(
+      realisedPnl: realised,
+      xirrPercent: endingMarketValue == null ? null : _xirr(flows),
+    );
   }
 
   static double? _xirr(List<({DateTime date, double amount})> flows) {

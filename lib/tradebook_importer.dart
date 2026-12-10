@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:csv/csv.dart';
 import 'package:excel/excel.dart';
 
 class ImportedTrade {
@@ -114,6 +116,24 @@ class TradebookImport {
       skippedRowDetails: skippedRowDetails,
       hasPerTradeCharges: true,
     );
+  }
+
+
+  /// Parses a broker CSV export through the same validated workbook pipeline.
+  /// CSV values are kept as text so dates, identifiers and leading zeros are
+  /// not silently converted by the CSV decoder.
+  static TradebookImport parseCsv(Uint8List bytes) {
+    var source = utf8.decode(bytes).replaceFirst('\\uFEFF', '');
+    final rows = const CsvToListConverter().convert(source);
+    if (rows.isEmpty) {
+      throw const FormatException('The selected CSV file is empty.');
+    }
+    final workbook = Excel.createExcel();
+    final sheet = workbook['Trades'];
+    for (final row in rows) {
+      sheet.appendRow(row.map((value) => TextCellValue(value?.toString() ?? '')).toList());
+    }
+    return parseXlsx(Uint8List.fromList(workbook.encode()!));
   }
 
   static TradebookImport parseXlsx(Uint8List bytes) {

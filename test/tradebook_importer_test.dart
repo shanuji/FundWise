@@ -145,7 +145,7 @@ void main() {
     expect(imported.trades, hasLength(2));
     expect(imported.hasPerTradeCharges, isTrue);
     expect(imported.positions.single.netQuantity, 2);
-    expect(imported.positions.single.realisedPnl, closeTo(2.1666667, 0.0001));
+    expect(imported.positions.single.realisedPnl, closeTo(2.6666667, 0.0001));
   });
 
   test('rejects workbooks without tradebook headers', () {

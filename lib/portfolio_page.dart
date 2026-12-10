@@ -184,11 +184,14 @@ class _PortfolioPageState extends State<PortfolioPage> {
   Future<void> _importIntoBasket(String basketId, String basketName) async {
     Uint8List? rollbackBackup;
     try {
-      final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['xlsx'], withData: true);
+      final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['xlsx', 'csv'], withData: true);
       if (picked == null) return;
       final bytes = picked.files.single.bytes;
       if (bytes == null) throw const FormatException('Could not read the selected Excel file.');
-      var imported = TradebookImport.parseXlsx(bytes);
+      final extension = picked.files.single.extension?.toLowerCase();
+      var imported = extension == 'csv'
+          ? TradebookImport.parseCsv(bytes)
+          : TradebookImport.parseXlsx(bytes);
       if (imported.skippedRows > 0) {
         await showDialog<void>(
           context: context,

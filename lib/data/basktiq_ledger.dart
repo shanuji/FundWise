@@ -480,9 +480,8 @@ class BasktIqLedger {
 
     // Keep the current database until the validated replacement is in place.
     // If the final rename fails, put the original database back.
-    final previousPath = '$databasePath.pre-restore';
+    final previousPath = '$databasePath.pre-restore-${DateTime.now().microsecondsSinceEpoch}';
     final previousFile = File(previousPath);
-    if (await previousFile.exists()) await previousFile.delete();
     final currentFile = File(databasePath);
     var movedCurrent = false;
     try {

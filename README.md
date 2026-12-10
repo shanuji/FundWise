@@ -14,7 +14,9 @@ BasktIQ is an Android-first, local-first smallcase-style equity basket builder a
 - Theoretical minimum investment estimate to acquire at least one share of each constituent at the entered prices.
 - Full and buy-only rebalance previews, including visible liquidation rows for holdings removed from the target.
 - Indicative quote refresh through an unofficial Yahoo Finance NSE endpoint. This is not an exchange-licensed or guaranteed real-time feed.
-- XLSX tradebook parsing with multi-worksheet header detection, FIFO snapshot calculations and row-level import diagnostics.
+- CSV and XLSX tradebook parsing with multi-worksheet header detection, timestamp/currency header aliases, FIFO position reconstruction and row-level diagnostics.
+- Tradebook import preview that blocks commit when candidate rows are skipped, with basket-history rollback protection.
+- Per-trade charges where available; otherwise a user-entered contract-note total is allocated across fills by turnover (an estimate per fill).
 - Local SQLite ledger for trades, wallet movements, basket holdings and target history.
 
 ## Important accounting and data notes
@@ -22,9 +24,10 @@ BasktIQ is an Android-first, local-first smallcase-style equity basket builder a
 - A rebalance calculation is a proposal only. BasktIQ does not place broker orders.
 - Holdings are isolated by basket; the same security may be held independently in more than one basket.
 - Cash is shared across baskets. Reservations are deducted from available cash.
-- Ledger holdings currently use aggregate weighted-average cost, not FIFO tax lots. The tradebook snapshot parser calculates FIFO estimates separately.
+- Ledger holdings currently use aggregate weighted-average cost for the visible holding cost basis; the performance engine reconstructs FIFO realised P&L from ledger transactions. This is not a substitute for a broker tax-lot statement.
 - Saving a basket created from a tradebook seeds its current open positions as opening balances. It does not yet replay every historical trade into the basket ledger or reconcile realised P&L/XIRR.
-- Tradebook imports do not include broker charges unless the source file provides them; do not treat the snapshot P&L as a final tax or contract-note figure.
+- Aggregate contract-note charges are allocated by turnover when per-trade charges are unavailable; per-fill allocation is approximate. Importing a CSV/XLSX tradebook is supported; Zerodha contract-note PDF parsing is not yet implemented.
+- Imported FIFO realised P&L and charge-adjusted cost basis are estimates from the available trade rows. Reconcile against the broker's contract notes and tax reports before relying on them.
 - OCR output, ticker matches and prices must be checked before trading.
 - Yahoo Finance quotes are unofficial and may be delayed, unavailable or rate-limited. Verify prices in your broker app.
 - The app does not yet connect to a broker for order placement.

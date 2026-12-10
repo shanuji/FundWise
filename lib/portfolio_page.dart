@@ -324,7 +324,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
         final exchange = trade.exchange.isEmpty ? 'NSE' : trade.exchange.toUpperCase();
         final company = await NseSymbolLookup.nameForSymbol(symbol) ?? symbol;
         final ref = trade.tradeId.trim().isNotEmpty
-            ? 'ZERODHA-$basketId-$exchange-$symbol-${trade.tradeId.trim()}'
+            ? 'ZERODHA-$basketId-${trade.tradeDate.toIso8601String().split('T').first}-$exchange-$symbol-${trade.tradeId.trim()}'
             : 'ZERODHA-$basketId-$exchange-$symbol-${trade.tradeDate.toIso8601String()}-${trade.executionTime?.microsecondsSinceEpoch ?? i}';
         ledgerTrades.add({
           'transaction_id': 'HIST-$basketId-$i',

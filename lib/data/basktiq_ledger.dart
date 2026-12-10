@@ -451,6 +451,13 @@ class BasktIqLedger {
     Database? candidate;
     try {
       candidate = await openDatabase(temporaryPath, readOnly: true);
+      final versionRows = await candidate.rawQuery('PRAGMA user_version');
+      final backupVersion = versionRows.isEmpty
+          ? 0
+          : (versionRows.first.values.first as num).toInt();
+      if (backupVersion < 1 || backupVersion > 2) {
+        throw FormatException('Unsupported BasktIQ database version: $backupVersion.');
+      }
       final integrity = await candidate.rawQuery('PRAGMA integrity_check');
       if (integrity.isEmpty || integrity.first.values.first != 'ok') {
         throw const FormatException('Backup database failed SQLite integrity validation.');
@@ -497,8 +504,8 @@ class BasktIqLedger {
       await database;
       rethrow;
     }
-    if (await previousFile.exists()) await previousFile.delete();
     await database;
+    if (await previousFile.exists()) await previousFile.delete();
   }
 
   Future<List<Map<String, Object?>>> basketTransactions(String basketId) async {

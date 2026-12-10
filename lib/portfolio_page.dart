@@ -269,11 +269,32 @@ class _PortfolioPageState extends State<PortfolioPage> {
       if (imported.trades.any((t) => t.quantity != t.quantity.roundToDouble())) {
         throw const FormatException('Fractional share quantities are not supported. No data was changed.');
       }
+      final importedCharges = imported.trades.fold<double>(
+        0, (sum, trade) => sum + trade.charges);
+      final importedRealisedPnl = imported.positions.fold<double>(
+        0, (sum, position) => sum + position.realisedPnl);
+      final periodLabel = imported.fromDate == null || imported.toDate == null
+          ? 'Date range unavailable'
+          : '${imported.fromDate!.toLocal().toString().split(' ').first} to ${imported.toDate!.toLocal().toString().split(' ').first}';
       final accepted = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('Replace basket history?'),
-          content: Text('Replace all holdings and transaction history in "$basketName" with this uploaded tradebook (${imported.trades.length} fills)? Use a complete tradebook from the first acquisition date, not a one-day contract note. Other baskets and cash entries remain unchanged.'),
+          title: const Text('Review tradebook import'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Replace all holdings and transaction history in "$basketName" with this complete tradebook?'),
+              const SizedBox(height: 12),
+              Text('Period: $periodLabel'),
+              Text('Trade fills: ${imported.trades.length}'),
+              Text('Open positions: ${imported.positions.where((p) => p.netQuantity > 0).length}'),
+              Text('Estimated charges included: ₹${importedCharges.toStringAsFixed(2)}'),
+              Text('FIFO realised P&L estimate: ₹${importedRealisedPnl.toStringAsFixed(2)}'),
+              const SizedBox(height: 10),
+              const Text('Use the full tradebook from the first acquisition date, not a one-day contract note. Other baskets and shared cash remain unchanged.'),
+            ],
+          ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
             FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Replace and import')),

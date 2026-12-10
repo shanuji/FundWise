@@ -109,15 +109,18 @@ class _PortfolioPageState extends State<PortfolioPage> {
     required String toBasketId,
     required String toBasketName,
     required String symbol,
+    required String exchange,
   }) async {
+    final normalizedExchange = exchange.trim().toUpperCase();
     final sources = _baskets.where((basket) =>
         basket['id'] != toBasketId &&
         (_holdings[basket['id']] ?? const []).any((row) =>
             row['symbol'].toString().toUpperCase() == symbol.toUpperCase() &&
+            (row['exchange']?.toString().toUpperCase() ?? 'NSE') == normalizedExchange &&
             (row['quantity'] as num).toInt() > 0)).toList();
     if (sources.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No other basket currently holds $symbol.')),
+        SnackBar(content: Text('No other basket currently holds $symbol on $normalizedExchange.')),
       );
       return;
     }
@@ -127,7 +130,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(builder: (context, update) =>
         AlertDialog(
-          title: Text('Move $symbol into $toBasketName'),
+          title: Text('Move $symbol ($normalizedExchange) into $toBasketName'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             DropdownButtonFormField<String>(
               value: sourceId,
@@ -143,7 +146,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
               keyboardType: TextInputType.number,
               decoration: InputDecoration(
                 labelText: 'Quantity to move',
-                helperText: 'Available: ${(_holdings[sourceId] ?? const []).firstWhere((row) => row['symbol'].toString().toUpperCase() == symbol.toUpperCase())['quantity']} shares',
+                helperText: 'Available: ${(_holdings[sourceId] ?? const []).firstWhere((row) => row['symbol'].toString().toUpperCase() == symbol.toUpperCase() && (row['exchange']?.toString().toUpperCase() ?? 'NSE') == normalizedExchange)['quantity']} shares',
               ),
             ),
             const SizedBox(height: 6),
@@ -159,7 +162,8 @@ class _PortfolioPageState extends State<PortfolioPage> {
     quantity.dispose();
     if (accepted != true) return;
     final source = (_holdings[sourceId] ?? const []).firstWhere(
-      (row) => row['symbol'].toString().toUpperCase() == symbol.toUpperCase());
+      (row) => row['symbol'].toString().toUpperCase() == symbol.toUpperCase() &&
+          (row['exchange']?.toString().toUpperCase() ?? 'NSE') == normalizedExchange);
     final available = (source['quantity'] as num).toInt();
     if (qty == null || qty <= 0 || qty > available) {
       if (mounted) setState(() => _error = 'Enter a whole-share quantity from 1 to $available.');
@@ -171,7 +175,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
         fromBasketId: sourceId,
         toBasketId: toBasketId,
         symbol: symbol,
-        exchange: 'NSE',
+        exchange: normalizedExchange,
         quantity: qty,
         transferredAt: DateTime.now(),
       );
@@ -636,10 +640,14 @@ class _PortfolioPageState extends State<PortfolioPage> {
                 ...lines.map((line) {
                   final symbol = line['symbol'].toString();
                   final quantity = (line['quantity'] as num).toInt();
-                  final price = _prices[symbol];
+                  final exchange = (line['exchange']?.toString() ?? 'NSE').toUpperCase();
+                  // The current quote adapter is NSE-only; never reuse an NSE
+                  // quote for a same-symbol BSE holding.
+                  final price = exchange == 'NSE' ? _prices[symbol] : null;
                   final cost = (line['average_cost'] as num).toDouble();
-                  final allBasketPricesAvailable = lines.every(
-                    (row) => _prices[row['symbol'].toString()] != null);
+                  final allBasketPricesAvailable = lines.every((row) =>
+                    (row['exchange']?.toString().toUpperCase() ?? 'NSE') == 'NSE' &&
+                    _prices[row['symbol'].toString()] != null);
                   final totalValue = lines.fold<double>(0, (sum, row) {
                     final q = (row['quantity'] as num).toDouble();
                     return sum + q * (_prices[row['symbol'].toString()] ?? 0);
@@ -649,7 +657,8 @@ class _PortfolioPageState extends State<PortfolioPage> {
                       ? null
                       : price * quantity / totalValue * 100;
                   final matchingTargets = (_targets[id] ?? const <Map<String, Object?>>[])
-                      .where((row) => row['symbol'].toString().toUpperCase() == symbol.toUpperCase());
+                      .where((row) => row['symbol'].toString().toUpperCase() == symbol.toUpperCase() &&
+                          (row['exchange']?.toString().toUpperCase() ?? 'NSE') == exchange);
                   final target = matchingTargets.isEmpty ? null : matchingTargets.first;
                   final targetWeight = target == null ? null : (target['target_weight'] as num).toDouble();
                   final delta = currentWeight == null || targetWeight == null
@@ -660,7 +669,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
                     child: Row(children: [
                       Expanded(flex: 6, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text('${line['company_name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _blue, fontWeight: FontWeight.w700)),
-                        Text('$symbol • Avg ${_money(cost)}', style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+                        Text('$symbol • $exchange • Avg ${_money(cost)}', style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
                       ])),
                       SizedBox(width: 42, child: Text('$quantity', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700))),
                       SizedBox(width: 64, child: Text(
@@ -673,7 +682,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
                       IconButton(
                         visualDensity: VisualDensity.compact,
                         tooltip: 'Move shares from another basket',
-                        onPressed: () => _reassignShares(toBasketId: id, toBasketName: basket['name'] as String, symbol: symbol),
+                        onPressed: () => _reassignShares(toBasketId: id, toBasketName: basket['name'] as String, symbol: symbol, exchange: exchange),
                         icon: const Icon(Icons.swap_horiz_rounded, color: _blue, size: 20),
                       ),
                     ]),

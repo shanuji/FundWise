@@ -299,47 +299,41 @@ class _PortfolioPageState extends State<PortfolioPage> {
         simulated[securityKey] = trade.side == 'buy' ? current + qty : current - qty;
       }
       rollbackBackup = await _ledger.exportDatabaseBytes();
-      await _ledger.resetBasketForTradebookImport(basketId);
-      var importedCount = 0;
+      final ledgerTrades = <Map<String, Object?>>[];
       for (var i = 0; i < trades.length; i++) {
         final trade = trades[i];
         final symbol = trade.symbol.toUpperCase();
-        final company = await NseSymbolLookup.nameForSymbol(symbol) ?? symbol;
         final exchange = trade.exchange.isEmpty ? 'NSE' : trade.exchange.toUpperCase();
+        final company = await NseSymbolLookup.nameForSymbol(symbol) ?? symbol;
         final ref = trade.tradeId.trim().isNotEmpty
             ? 'ZERODHA-$basketId-$exchange-$symbol-${trade.tradeId.trim()}'
             : 'ZERODHA-$basketId-$exchange-$symbol-${trade.tradeDate.toIso8601String()}-${trade.executionTime?.microsecondsSinceEpoch ?? i}';
-        final added = await _ledger.importHistoricalTrade(
-          transactionId: 'HIST-$basketId-$i',
-          sourceTradeId: ref,
-          basketId: basketId,
-          symbol: symbol,
-          exchange: exchange,
-          side: trade.side,
-          quantity: trade.quantity.round(),
-          price: trade.price,
-          charges: trade.charges,
-          executedAt: trade.executionTime ?? trade.tradeDate,
-          companyName: company,
-          isin: trade.isin.isEmpty ? null : trade.isin,
-        );
-        if (added) importedCount++;
+        ledgerTrades.add({
+          'transaction_id': 'HIST-$basketId-$i',
+          'source_trade_id': ref,
+          'symbol': symbol,
+          'exchange': exchange,
+          'side': trade.side,
+          'quantity': trade.quantity.round(),
+          'price': trade.price,
+          'charges': trade.charges,
+          'executed_at': trade.executionTime ?? trade.tradeDate,
+          'company_name': company,
+          'isin': trade.isin.isEmpty ? null : trade.isin,
+        });
       }
-      await _ledger.reconcileBasketPositions(
+      final positions = imported.positions.map((position) => <String, Object?>{
+        'symbol': position.symbol,
+        'exchange': position.exchange,
+        'quantity': position.netQuantity.round(),
+        'average_cost': position.averageCost,
+        'company_name': position.symbol,
+        'isin': position.isin.isEmpty ? null : position.isin,
+      }).toList();
+      final importedCount = await _ledger.replaceBasketFromTradebook(
         basketId: basketId,
-        positions: imported.positions.map((position) {
-          final trade = trades.firstWhere((t) =>
-              t.symbol.toUpperCase() == position.symbol.toUpperCase() &&
-              (t.exchange.isEmpty ? 'NSE' : t.exchange.toUpperCase()) == position.exchange.toUpperCase());
-          return <String, Object?>{
-            'symbol': position.symbol,
-            'exchange': position.exchange,
-            'quantity': position.netQuantity.round(),
-            'average_cost': position.averageCost,
-            'company_name': position.symbol,
-            'isin': position.isin.isEmpty ? null : position.isin,
-          };
-        }).toList(),
+        trades: ledgerTrades,
+        positions: positions,
       );
       await _refresh();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Rebuilt $basketName from $importedCount fills. Holdings now match the uploaded tradebook quantities.')));

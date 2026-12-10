@@ -380,6 +380,92 @@ class BasktIqLedger {
     });
   }
 
+  /// Atomically replaces a basket from a complete broker tradebook.
+  /// Any failed fill or invalid position rolls back the reset and all inserts.
+  Future<int> replaceBasketFromTradebook({
+    required String basketId,
+    required List<Map<String, Object?>> trades,
+    required List<Map<String, Object?>> positions,
+  }) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      await _requireBasket(txn, basketId);
+      final seenReferences = <String>{};
+      for (final trade in trades) {
+        final sourceId = (trade['source_trade_id'] as String).trim();
+        final symbol = (trade['symbol'] as String).trim().toUpperCase();
+        final exchange = ((trade['exchange'] as String?) ?? 'NSE').trim().toUpperCase();
+        final side = (trade['side'] as String).trim().toUpperCase();
+        final quantity = (trade['quantity'] as num).toInt();
+        final price = (trade['price'] as num).toDouble();
+        final charges = ((trade['charges'] as num?) ?? 0).toDouble();
+        if (sourceId.isEmpty || !seenReferences.add(sourceId)) {
+          throw StateError('Tradebook contains a duplicate or empty trade reference: ${sourceId}');
+        }
+        if (side != 'BUY' && side != 'SELL') throw ArgumentError('Unsupported trade side for ${symbol}.');
+        _validateTrade(quantity, price, charges);
+        if (symbol.isEmpty || exchange.isEmpty) throw ArgumentError('Trade symbol and exchange are required.');
+      }
+      await txn.delete('ledger_transactions', where: 'basket_id = ?', whereArgs: [basketId]);
+      await txn.delete('basket_holdings', where: 'basket_id = ?', whereArgs: [basketId]);
+      for (final trade in trades) {
+        final sourceId = (trade['source_trade_id'] as String).trim();
+        final transactionId = trade['transaction_id'] as String;
+        final symbol = (trade['symbol'] as String).trim().toUpperCase();
+        final exchange = ((trade['exchange'] as String?) ?? 'NSE').trim().toUpperCase();
+        final side = (trade['side'] as String).trim().toUpperCase();
+        final quantity = (trade['quantity'] as num).toInt();
+        final price = (trade['price'] as num).toDouble();
+        final charges = ((trade['charges'] as num?) ?? 0).toDouble();
+        final existing = await txn.query('ledger_transactions', where: 'source_trade_id = ?', whereArgs: [sourceId]);
+        if (existing.isNotEmpty) throw StateError('Trade reference already exists in another ledger entry: ${sourceId}');
+        await txn.insert('securities', {
+          'symbol': symbol, 'exchange': exchange,
+          'company_name': trade['company_name'] ?? symbol, 'isin': trade['isin'],
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        final allocation = await _allocation(txn, basketId, [symbol, exchange]);
+        if (side == 'SELL' && allocation.quantity < quantity) {
+          throw StateError('Imported SELL of ${quantity} ${symbol} exceeds available imported quantity ${allocation.quantity}.');
+        }
+        final nextQuantity = side == 'BUY' ? allocation.quantity + quantity : allocation.quantity - quantity;
+        final nextAverage = side == 'BUY'
+            ? (allocation.quantity * allocation.averageCost + quantity * price + charges) / nextQuantity
+            : allocation.averageCost;
+        await txn.insert('basket_holdings', {
+          'basket_id': basketId, 'symbol': symbol, 'exchange': exchange,
+          'quantity': nextQuantity, 'average_cost': nextQuantity == 0 ? 0.0 : nextAverage,
+          'excluded_from_target': 0,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        await txn.insert('ledger_transactions', {
+          'id': transactionId, 'source_trade_id': sourceId, 'basket_id': basketId,
+          'symbol': symbol, 'exchange': exchange, 'side': side, 'quantity': quantity,
+          'price': price, 'charges': charges,
+          'executed_at': (trade['executed_at'] as DateTime).toUtc().toIso8601String(),
+          'source': 'TRADEBOOK_IMPORT',
+        });
+      }
+      for (final row in positions) {
+        final symbol = (row['symbol'] as String).trim().toUpperCase();
+        final exchange = ((row['exchange'] as String?) ?? 'NSE').trim().toUpperCase();
+        final quantity = (row['quantity'] as num).toInt();
+        final averageCost = (row['average_cost'] as num).toDouble();
+        if (symbol.isEmpty || quantity < 0 || !averageCost.isFinite || averageCost < 0) {
+          throw ArgumentError('Invalid reconciled position for ${symbol}.');
+        }
+        await txn.insert('securities', {
+          'symbol': symbol, 'exchange': exchange,
+          'company_name': row['company_name'] ?? symbol, 'isin': row['isin'],
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        await txn.insert('basket_holdings', {
+          'basket_id': basketId, 'symbol': symbol, 'exchange': exchange,
+          'quantity': quantity, 'average_cost': quantity == 0 ? 0.0 : averageCost,
+          'excluded_from_target': 0,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      return trades.length;
+    });
+  }
+
   /// Clears only the selected basket's holdings and transaction history
   /// before replacing them with a complete broker tradebook.
   Future<void> resetBasketForTradebookImport(String basketId) async {

@@ -12,6 +12,7 @@ class ImportedTrade {
   final String side;
   final double quantity;
   final double price;
+  final double charges;
   final String tradeId;
   final String orderId;
   final DateTime? executionTime;
@@ -26,12 +27,29 @@ class ImportedTrade {
     required this.side,
     required this.quantity,
     required this.price,
+    this.charges = 0,
     required this.tradeId,
     required this.orderId,
     required this.executionTime,
   });
 
   double get grossValue => quantity * price;
+
+  ImportedTrade copyWith({double? charges}) => ImportedTrade(
+        symbol: symbol,
+        isin: isin,
+        tradeDate: tradeDate,
+        exchange: exchange,
+        segment: segment,
+        series: series,
+        side: side,
+        quantity: quantity,
+        price: price,
+        charges: charges ?? this.charges,
+        tradeId: tradeId,
+        orderId: orderId,
+        executionTime: executionTime,
+      );
 }
 
 class ImportedPosition {
@@ -66,6 +84,7 @@ class TradebookImport {
   final DateTime? fromDate;
   final DateTime? toDate;
   final List<String> skippedRowDetails;
+  final bool hasPerTradeCharges;
   int get skippedRows => skippedRowDetails.length;
 
   const TradebookImport({
@@ -74,7 +93,28 @@ class TradebookImport {
     required this.fromDate,
     required this.toDate,
     this.skippedRowDetails = const [],
+    this.hasPerTradeCharges = false,
   });
+
+  /// Allocates a contract-note total across fills in proportion to gross
+  /// turnover. This is an estimate per fill; the total remains exact.
+  TradebookImport withTotalCharges(double totalCharges) {
+    if (!totalCharges.isFinite || totalCharges < 0) {
+      throw ArgumentError('Total charges must be a finite, non-negative amount.');
+    }
+    final turnover = trades.fold<double>(0, (sum, trade) => sum + trade.grossValue);
+    if (turnover <= 0) throw StateError('Cannot allocate charges without trade turnover.');
+    final adjusted = trades.map((trade) =>
+        trade.copyWith(charges: totalCharges * trade.grossValue / turnover)).toList();
+    return TradebookImport(
+      trades: adjusted,
+      positions: _buildPositions(adjusted),
+      fromDate: fromDate,
+      toDate: toDate,
+      skippedRowDetails: skippedRowDetails,
+      hasPerTradeCharges: true,
+    );
+  }
 
   static TradebookImport parseXlsx(Uint8List bytes) {
     final workbook = Excel.decodeBytes(bytes);
@@ -96,6 +136,8 @@ class TradebookImport {
         'trade id': 'trade id', 'trade no': 'trade id', 'trade number': 'trade id',
         'order id': 'order id', 'order execution time': 'order execution time',
         'execution time': 'order execution time',
+        'charges': 'charges', 'total charges': 'charges',
+        'brokerage and taxes': 'charges', 'total charges inr': 'charges',
       };
       return aliases[key] ?? '';
     }
@@ -178,12 +220,17 @@ class TradebookImport {
         final date = parseDate(value(row, 'trade date'));
         final quantity = _number(value(row, 'quantity'));
         final price = _number(value(row, 'price'));
+        final rowCharges = _number(value(row, 'charges'));
         final issues = <String>[];
         if (symbol.isEmpty) issues.add('missing symbol');
         if (side.isEmpty) issues.add('unsupported trade type');
         if (date == null) issues.add('invalid trade date');
         if (!quantity.isFinite || quantity <= 0) issues.add('invalid quantity');
         if (!price.isFinite || price <= 0) issues.add('invalid price');
+        if (section.headers.containsKey('charges') &&
+            (!rowCharges.isFinite || rowCharges < 0)) {
+          issues.add('invalid charges');
+        }
         if (issues.isNotEmpty) {
           skippedRowDetails.add('${section.sheetName} row ${rowIndex + 1}: ${issues.join(', ')}');
           continue;
@@ -200,6 +247,9 @@ class TradebookImport {
           side: side,
           quantity: quantity,
           price: price,
+          charges: sections.every((s) => s.headers.containsKey('charges'))
+              ? rowCharges
+              : 0,
           tradeId: value(row, 'trade id'),
           orderId: value(row, 'order id'),
           executionTime: parseExecutionTime(value(row, 'order execution time'), date),
@@ -228,6 +278,7 @@ class TradebookImport {
       fromDate: dates.first,
       toDate: dates.last,
       skippedRowDetails: skippedRowDetails,
+      hasPerTradeCharges: sections.every((s) => s.headers.containsKey('charges')),
     );
   }
 
@@ -254,25 +305,29 @@ class TradebookImport {
           while (remaining > 0 && shortQuantity > 0) {
             final matched = remaining < shortQuantity ? remaining : shortQuantity;
             final shortAverage = shortValue / shortQuantity;
-            matchedShortPnl += (shortAverage - trade.price) * matched;
+            final buyCostPerShare = trade.price + trade.charges / trade.quantity;
+            matchedShortPnl += (shortAverage - buyCostPerShare) * matched;
             shortValue -= shortAverage * matched;
             shortQuantity -= matched;
             remaining -= matched;
           }
-          if (remaining > 0) lots.add(_Lot(remaining, trade.price));
+          if (remaining > 0) {
+            lots.add(_Lot(remaining, trade.price + trade.charges / trade.quantity));
+          }
         } else {
           sold += trade.quantity;
           var remaining = trade.quantity;
           while (remaining > 0 && lots.isNotEmpty) {
             final lot = lots.first;
             final matched = remaining < lot.quantity ? remaining : lot.quantity;
-            realised += (trade.price - lot.price) * matched;
+            final sellProceedsPerShare = trade.price - trade.charges / trade.quantity;
+            realised += (sellProceedsPerShare - lot.price) * matched;
             lot.quantity -= matched;
             remaining -= matched;
             if (lot.quantity <= 0) lots.removeAt(0);
           }
           if (remaining > 0) {
-            shortValue += remaining * trade.price;
+            shortValue += remaining * (trade.price - trade.charges / trade.quantity);
             shortQuantity += remaining;
           }
         }

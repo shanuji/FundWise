@@ -280,7 +280,7 @@ class TradebookImport {
             : value(row, 'exchange').trim().toUpperCase();
         final tradeId = value(row, 'trade id');
         if (tradeId.isNotEmpty) {
-          final reference = '${exchange}::${symbol}::${tradeId}';
+          final reference = '${date!.toIso8601String().split('T').first}::${exchange}::${symbol}::${tradeId}';
           if (!seenTradeReferences.add(reference)) {
             skippedRowDetails.add(
               '${section.sheetName} row ${rowIndex + 1}: duplicate trade reference ${tradeId} for ${exchange}:${symbol}',

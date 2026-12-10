@@ -681,7 +681,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
                     child: Row(children: [
                       Expanded(flex: 6, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text('${line['company_name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _blue, fontWeight: FontWeight.w700)),
-                        Text('$symbol • $exchange • Avg ${_money(cost)}', style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+                        Text('$symbol • $exchange • Avg ${_money(cost)} • LTP ${price == null ? '—' : _money(price)}', style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
                       ])),
                       SizedBox(width: 42, child: Text('$quantity', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700))),
                       SizedBox(width: 64, child: Text(

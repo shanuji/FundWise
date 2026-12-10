@@ -16,6 +16,9 @@ const _blue = Color(0xFF126A91);
 const _green = Color(0xFF168A68);
 const _red = Color(0xFFCF4354);
 
+String _quoteKey(String exchange, String symbol) =>
+    '${exchange.trim().toUpperCase()}::${symbol.trim().toUpperCase()}';
+
 class PortfolioPage extends StatefulWidget {
   const PortfolioPage({super.key});
 
@@ -60,14 +63,18 @@ class _PortfolioPageState extends State<PortfolioPage> {
       final holdings = <String, List<Map<String, Object?>>>{};
       final transactions = <String, List<Map<String, Object?>>>{};
       final targets = <String, List<Map<String, Object?>>>{};
-      final symbols = <String>{};
+      final symbolsByExchange = <String, Set<String>>{};
       for (final basket in baskets) {
         final id = basket['id'] as String;
         final lines = await _ledger.basketHoldings(id);
         holdings[id] = lines;
         transactions[id] = await _ledger.basketTransactions(id);
         targets[id] = await _ledger.basketTargets(id);
-        symbols.addAll(lines.map((line) => line['symbol'].toString()));
+        for (final line in lines) {
+          final exchange = (line['exchange']?.toString() ?? 'NSE').toUpperCase();
+          (symbolsByExchange[exchange] ??= <String>{})
+              .add(line['symbol'].toString().toUpperCase());
+        }
       }
       if (mounted) {
         setState(() {
@@ -87,13 +94,19 @@ class _PortfolioPageState extends State<PortfolioPage> {
           _quotesLoading = true;
         });
       }
-      if (symbols.isNotEmpty) {
-        final quotes = await _priceProvider.fetchQuotes(symbols.toList());
+      if (symbolsByExchange.values.any((symbols) => symbols.isNotEmpty)) {
+        final quotes = await _priceProvider.fetchQuotesByExchange({
+          for (final entry in symbolsByExchange.entries)
+            entry.key: entry.value.toList(),
+        });
         if (!mounted) return;
         setState(() {
-          for (final entry in quotes.entries) {
-            _prices[entry.key] = entry.value.price;
-          }
+          _prices
+            ..clear()
+            ..addAll({
+              for (final entry in quotes.entries)
+                entry.key: entry.value.price,
+            });
           _quotesUpdatedAt = DateTime.now();
           _quotesLoading = false;
         });
@@ -527,7 +540,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
         final quantity = (line['quantity'] as num).toDouble();
         final cost = (line['average_cost'] as num).toDouble();
         invested += quantity * cost;
-        final price = _prices[line['symbol'].toString()];
+        final price = _prices[_quoteKey((line['exchange']?.toString() ?? 'NSE'), line['symbol'].toString())];
         if (price == null) {
           marketValue = null;
         } else if (marketValue != null) {
@@ -576,7 +589,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
       final quantity = (line['quantity'] as num).toDouble();
       final cost = (line['average_cost'] as num).toDouble();
       invested += quantity * cost;
-      final price = _prices[line['symbol'].toString()];
+      final price = _prices[_quoteKey((line['exchange']?.toString() ?? 'NSE'), line['symbol'].toString())];
       if (price == null) {
         allPricesAvailable = false;
       } else {
@@ -641,16 +654,15 @@ class _PortfolioPageState extends State<PortfolioPage> {
                   final symbol = line['symbol'].toString();
                   final quantity = (line['quantity'] as num).toInt();
                   final exchange = (line['exchange']?.toString() ?? 'NSE').toUpperCase();
-                  // The current quote adapter is NSE-only; never reuse an NSE
-                  // quote for a same-symbol BSE holding.
-                  final price = exchange == 'NSE' ? _prices[symbol] : null;
+                  // Exchange is part of the quote key; NSE and BSE symbols
+                  // remain isolated even when their ticker text is identical.
+                  final price = _prices[_quoteKey(exchange, symbol)];
                   final cost = (line['average_cost'] as num).toDouble();
                   final allBasketPricesAvailable = lines.every((row) =>
-                    (row['exchange']?.toString().toUpperCase() ?? 'NSE') == 'NSE' &&
-                    _prices[row['symbol'].toString()] != null);
+                    _prices[_quoteKey((row['exchange']?.toString() ?? 'NSE'), row['symbol'].toString())] != null);
                   final totalValue = lines.fold<double>(0, (sum, row) {
                     final q = (row['quantity'] as num).toDouble();
-                    return sum + q * (_prices[row['symbol'].toString()] ?? 0);
+                    return sum + q * (_prices[_quoteKey((row['exchange']?.toString() ?? 'NSE'), row['symbol'].toString())] ?? 0);
                   });
                   final currentWeight = !allBasketPricesAvailable ||
                           price == null || totalValue <= 0

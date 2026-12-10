@@ -31,6 +31,20 @@ void main() {
     expect(result.realisedPnl, closeTo(60, 0.0001));
   });
 
+
+  test('keeps identical NSE and BSE symbols in separate FIFO books', () {
+    final result = TradePerformanceEngine.calculate(
+      transactions: [
+        {'side': 'BUY', 'basket_id': 'A', 'symbol': 'ABC', 'exchange': 'NSE', 'quantity': 10, 'price': 100.0, 'charges': 0.0, 'executed_at': '2026-01-01T10:00:00.000Z'},
+        {'side': 'BUY', 'basket_id': 'A', 'symbol': 'ABC', 'exchange': 'BSE', 'quantity': 4, 'price': 200.0, 'charges': 0.0, 'executed_at': '2026-01-02T10:00:00.000Z'},
+        {'side': 'SELL', 'basket_id': 'A', 'symbol': 'ABC', 'exchange': 'NSE', 'quantity': 5, 'price': 110.0, 'charges': 0.0, 'executed_at': '2026-01-03T10:00:00.000Z'},
+        {'side': 'SELL', 'basket_id': 'A', 'symbol': 'ABC', 'exchange': 'BSE', 'quantity': 2, 'price': 220.0, 'charges': 0.0, 'executed_at': '2026-01-04T10:00:00.000Z'},
+      ],
+      endingMarketValue: 0,
+    );
+    expect(result.realisedPnl, closeTo(90, 0.0001));
+  });
+
   test('XIRR is absent when no dated positive and negative flows exist', () {
     final result = TradePerformanceEngine.calculate(
       transactions: const [],

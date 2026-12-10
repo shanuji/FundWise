@@ -44,7 +44,10 @@ class TradePerformanceEngine {
         continue;
       }
       final basketId = row['basket_id']?.toString() ?? 'BASKET';
-      final symbol = '$basketId|${(row['symbol'] as String).toUpperCase()}';
+      final exchange = (row['exchange']?.toString().trim().toUpperCase().isNotEmpty ?? false)
+          ? row['exchange']!.toString().trim().toUpperCase()
+          : 'NSE';
+      final symbol = '$basketId|$exchange|${(row['symbol'] as String).toUpperCase()}';
       final quantity = (row['quantity'] as num).toDouble();
       final price = (row['price'] as num).toDouble();
       final charges = (row['charges'] as num?)?.toDouble() ?? 0;

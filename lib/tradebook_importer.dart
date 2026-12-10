@@ -146,7 +146,10 @@ class TradebookImport {
     })>[];
 
     String canonicalHeader(String raw) {
-      final key = raw.toLowerCase().trim().replaceAll(RegExp(r'[_\s]+'), ' ');
+      final key = raw.toLowerCase().trim()
+          .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
       const aliases = <String, String>{
         'symbol': 'symbol', 'trading symbol': 'symbol', 'stock symbol': 'symbol',
         'trade date': 'trade date', 'date': 'trade date',

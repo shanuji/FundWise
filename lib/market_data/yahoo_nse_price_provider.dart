@@ -35,7 +35,7 @@ class YahooNsePriceProvider {
       if (exchange != 'NSE' && exchange != 'BSE') continue;
       final unique = entry.value
           .map((symbol) => symbol.trim().toUpperCase())
-          .where((symbol) => RegExp(r'^[A-Z0-9&_-]+\$').hasMatch(symbol))
+          .where((symbol) => RegExp(r'^[A-Z0-9&_-]+$').hasMatch(symbol))
           .toSet();
       requests.addAll(
         unique.map((symbol) => (exchange: exchange, symbol: symbol)),
@@ -63,7 +63,7 @@ class YahooNsePriceProvider {
   static String? yahooTickerFor(String exchange, String symbol) {
     final normalizedExchange = exchange.trim().toUpperCase();
     final normalizedSymbol = symbol.trim().toUpperCase();
-    if (!RegExp(r'^[A-Z0-9&_-]+\$').hasMatch(normalizedSymbol)) {
+    if (!RegExp(r'^[A-Z0-9&_-]+$').hasMatch(normalizedSymbol)) {
       return null;
     }
     if (normalizedExchange == 'NSE') return '$normalizedSymbol.NS';

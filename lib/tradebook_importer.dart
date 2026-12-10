@@ -322,11 +322,21 @@ class TradebookImport {
       }
     }
 
-    trades.sort((a, b) {
-      final byDate = a.tradeDate.compareTo(b.tradeDate);
-      if (byDate != 0) return byDate;
-      return (a.executionTime ?? a.tradeDate).compareTo(b.executionTime ?? b.tradeDate);
-    });
+    // Keep source-row order as the final tie-breaker. List.sort is not
+    // guaranteed to be stable, and same-timestamp fills must retain broker
+    // export order for deterministic FIFO and sell-before-buy validation.
+    final orderedTrades = trades.asMap().entries.toList()
+      ..sort((a, b) {
+        final byDate = a.value.tradeDate.compareTo(b.value.tradeDate);
+        if (byDate != 0) return byDate;
+        final byTime = (a.value.executionTime ?? a.value.tradeDate)
+            .compareTo(b.value.executionTime ?? b.value.tradeDate);
+        if (byTime != 0) return byTime;
+        return a.key.compareTo(b.key);
+      });
+    trades
+      ..clear()
+      ..addAll(orderedTrades.map((entry) => entry.value));
 
     final positions = _buildPositions(trades);
     final dates = trades.map((trade) => trade.tradeDate).toList()..sort();

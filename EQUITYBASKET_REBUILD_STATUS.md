@@ -15,7 +15,7 @@ Default product decisions: independent holdings and cost basis per basket, one s
 ## Existing foundation (preserved)
 - Existing manual transaction ledger, per-basket transaction records, holdings calculations, CSV import/export, performance reports and tax-estimate screens remain in the repository.
 - Basket target creation, screenshot OCR review, NSE name lookup, saved target baskets, whole-share allocation preview and theoretical one-share-per-constituent minimum are present in the current prototype.
-- Tradebook parsing and FIFO-oriented position reconstruction exist as an initial import foundation.
+- Tradebook import now accepts CSV/XLSX, detects common timestamp and INR-formatted headers, displays skipped-row diagnostics before import, applies per-trade or estimated aggregate charges, separates NSE/BSE holdings and rebuilds the selected basket with rollback protection.
 
 ## This product-build increment
 - Added the product/functional specification and phased release gates.
@@ -23,12 +23,12 @@ Default product decisions: independent holdings and cost basis per basket, one s
 - Retained the existing app identity and original development branch history.
 
 ## Known gaps (do not describe as production-ready)
-- The new SQLite ledger foundation is being added for independent per-basket holdings and shared cash; it is not yet wired through every screen.
+- The SQLite ledger and basket-specific tradebook reconstruction are implemented, but the ledger is not yet wired through every legacy screen.
 - OCR extraction is a candidate parser; every row requires review and real screenshots need device QA.
-- The tradebook parser is not yet a full contract-note import/reconciliation workflow with idempotency and exception resolution.
+- Zerodha contract-note PDF parsing, broker-side actual-fill reconciliation and an import exception resolution workflow remain incomplete. CSV/XLSX tradebook import is available; incomplete candidate rows block import and show diagnostics.
 - Rebalance output is currently an allocation calculation, not a full holdings-aware buy/sell execution workflow.
 - Quote adapter uses an unofficial public source in the current UI; it must not be represented as guaranteed live or exchange-authorised. Provider terms, coverage, timestamps and rate limits require verification.
-- Backup/restore, data-preserving migration tests, corporate actions, actual-fill reconciliation and release-device QA remain required.
+- Backup/restore is implemented as a local JSON envelope but is not encrypted. Data-preserving migration tests, corporate actions, actual-fill reconciliation, quote-provider verification and release-device QA remain required.
 
 ## Next implementation milestones
 1. Durable local database and data-preserving migrations.

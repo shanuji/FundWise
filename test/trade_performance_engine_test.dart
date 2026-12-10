@@ -45,6 +45,21 @@ void main() {
     expect(result.realisedPnl, closeTo(90, 0.0001));
   });
 
+
+  test('withholds XIRR when ending market value is unavailable', () {
+    final result = TradePerformanceEngine.calculate(
+      transactions: [
+        {'side': 'BUY', 'basket_id': 'A', 'symbol': 'ABC', 'quantity': 10, 'price': 100.0, 'charges': 0.0, 'executed_at': '2026-01-01T10:00:00.000Z'},
+        {'side': 'SELL', 'basket_id': 'A', 'symbol': 'ABC', 'quantity': 2, 'price': 120.0, 'charges': 0.0, 'executed_at': '2026-02-01T10:00:00.000Z'},
+      ],
+      endingMarketValue: null,
+      valuationDate: DateTime.utc(2026, 3, 1),
+    );
+
+    expect(result.realisedPnl, closeTo(40, 0.0001));
+    expect(result.xirrPercent, isNull);
+  });
+
   test('XIRR is absent when no dated positive and negative flows exist', () {
     final result = TradePerformanceEngine.calculate(
       transactions: const [],

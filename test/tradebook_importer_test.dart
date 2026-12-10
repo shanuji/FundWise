@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:excel/excel.dart';
@@ -131,6 +132,20 @@ void main() {
     expect(imported.trades.single.charges, 10);
     expect(imported.trades.single.tradeDate, DateTime(2026, 1, 1, 10, 15, 30));
     expect(imported.positions.single.netQuantity, 2);
+  });
+
+
+  test('parses UTF-8 CSV tradebooks using the same import validation', () {
+    const csv = '\\uFEFFTrading Symbol,Trade Date,Exchange,Transaction Type,Qty,Trade Price,Total Charges\\r\\n'
+        'ABC,2026-01-01,NSE,BUY,3,125.50,2.50\\r\\n'
+        'ABC,2026-01-02,NSE,SELL,1,130.00,1.00';
+    final imported = TradebookImport.parseCsv(
+      Uint8List.fromList(utf8.encode(csv)),
+    );
+    expect(imported.trades, hasLength(2));
+    expect(imported.hasPerTradeCharges, isTrue);
+    expect(imported.positions.single.netQuantity, 2);
+    expect(imported.positions.single.realisedPnl, closeTo(2.1666667, 0.0001));
   });
 
   test('rejects workbooks without tradebook headers', () {

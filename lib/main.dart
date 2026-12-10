@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'basket_builder_page.dart';
 import 'portfolio_page.dart';
 import 'rebalance_page.dart';
+import 'settings_page.dart';
 
 void main() => runApp(const BasktIQApp());
 
@@ -94,7 +95,8 @@ class _BasktIQShellState extends State<BasktIQShell> {
           child: switch (_tab) {
             0 => const PortfolioPage(),
             1 => const BasketBuilderPage(),
-            _ => const RebalancePage(),
+            2 => const RebalancePage(),
+          _ => const SettingsPage(),
           },
         ),
       ),
@@ -104,7 +106,8 @@ class _BasktIQShellState extends State<BasktIQShell> {
         destinations: const [
           NavigationDestination(icon: Icon(Icons.dashboard_rounded), label: 'Dashboard'),
           NavigationDestination(icon: Icon(Icons.add_chart_rounded), label: 'Build basket'),
-            NavigationDestination(icon: Icon(Icons.sync_alt_rounded), label: 'Rebalance'),
+          NavigationDestination(icon: Icon(Icons.sync_alt_rounded), label: 'Rebalance'),
+          NavigationDestination(icon: Icon(Icons.settings_rounded), label: 'Settings'),
         ],
       ),
     );

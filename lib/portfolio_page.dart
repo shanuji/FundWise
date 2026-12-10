@@ -498,7 +498,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
                 ? 'Refreshing indicative quotes…'
                 : _quotesUpdatedAt == null
                     ? 'No quote refresh has completed. Market value and profit are not estimated without prices.'
-                    : 'Prices from Yahoo Finance NSE (unofficial). Last checked ${TimeOfDay.fromDateTime(_quotesUpdatedAt!).format(context)}. Verify prices with your broker.',
+                    : 'Indicative Yahoo Finance NSE/BSE prices (unofficial). Last checked ${TimeOfDay.fromDateTime(_quotesUpdatedAt!).format(context)}. Verify prices with your broker.',
             style: const TextStyle(fontSize: 11, color: Color(0xFF58738B), height: 1.4),
           ),
         ],
@@ -569,7 +569,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
           ]),
           const SizedBox(height: 12),
           Row(children: [
-            Expanded(child: _metric('Realised P&L', _money(_portfolioPerformance(marketValue ?? 0).realisedPnl))),
+            Expanded(child: _metric('Realised P&L', _money(_portfolioPerformance(marketValue).realisedPnl))),
             Expanded(child: _metric('Trade XIRR', _portfolioPerformance(marketValue ?? 0).xirrPercent == null ? '—' : '${_portfolioPerformance(marketValue ?? 0).xirrPercent!.toStringAsFixed(2)}%')),
           ]),
           const SizedBox(height: 8),
@@ -617,7 +617,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
               const SizedBox(height: 12),
               Row(children: [
                 Expanded(child: _metric('Unrealised P&L', pnl == null ? '—' : _money(pnl), color: pnl == null ? null : pnl >= 0 ? _green : _red)),
-                Expanded(child: _metric('Realised P&L', _money(_performance(id, market).realisedPnl), color: _performance(id, market).realisedPnl >= 0 ? _green : _red)),
+                Expanded(child: _metric('Realised P&L', _money(_performance(id, allPricesAvailable ? market : null).realisedPnl), color: _performance(id, market).realisedPnl >= 0 ? _green : _red)),
               ]),
               const SizedBox(height: 12),
               Row(children: [
@@ -709,13 +709,13 @@ class _PortfolioPageState extends State<PortfolioPage> {
     );
   }
 
-  TradePerformance _portfolioPerformance(double marketValue) =>
+  TradePerformance _portfolioPerformance(double? marketValue) =>
       TradePerformanceEngine.calculate(
         transactions: _transactions.values.expand((rows) => rows).toList(),
         endingMarketValue: marketValue,
       );
 
-  TradePerformance _performance(String basketId, double marketValue) =>
+  TradePerformance _performance(String basketId, double? marketValue) =>
       TradePerformanceEngine.calculate(
         transactions: _transactions[basketId] ?? const [],
         endingMarketValue: marketValue,

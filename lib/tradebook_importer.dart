@@ -123,7 +123,7 @@ class TradebookImport {
   /// CSV values are kept as text so dates, identifiers and leading zeros are
   /// not silently converted by the CSV decoder.
   static TradebookImport parseCsv(Uint8List bytes) {
-    var source = utf8.decode(bytes).replaceFirst('\\uFEFF', '');
+    final source = utf8.decode(bytes).replaceFirst('\\uFEFF', '');
     final rows = const CsvToListConverter().convert(source);
     if (rows.isEmpty) {
       throw const FormatException('The selected CSV file is empty.');

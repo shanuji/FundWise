@@ -130,12 +130,17 @@ class TradebookImport {
       const aliases = <String, String>{
         'symbol': 'symbol', 'trading symbol': 'symbol', 'stock symbol': 'symbol',
         'trade date': 'trade date', 'date': 'trade date',
+        'trade timestamp': 'trade date', 'trade datetime': 'trade date',
         'trade type': 'trade type', 'transaction type': 'trade type', 'buy sell': 'trade type',
         'quantity': 'quantity', 'qty': 'quantity', 'price': 'price', 'trade price': 'price',
         'isin': 'isin', 'exchange': 'exchange', 'segment': 'segment', 'series': 'series',
+        'trade price inr': 'price', 'price inr': 'price',
         'trade id': 'trade id', 'trade no': 'trade id', 'trade number': 'trade id',
         'order id': 'order id', 'order execution time': 'order execution time',
         'execution time': 'order execution time',
+        'trade time': 'order execution time',
+        'trade execution time': 'order execution time',
+        'exchange timestamp': 'order execution time',
         'charges': 'charges', 'total charges': 'charges',
         'brokerage and taxes': 'charges', 'total charges inr': 'charges',
       };
@@ -375,8 +380,15 @@ class TradebookImport {
     return value.toString();
   }
 
-  static double _number(String value) =>
-      double.tryParse(value.replaceAll(',', '').trim()) ?? 0;
+  static double _number(String value) {
+    final cleaned = value
+        .replaceAll(',', '')
+        .replaceAll('₹', '')
+        .replaceAll(RegExp(r'INR', caseSensitive: false), '')
+        .trim();
+    if (cleaned.isEmpty) return 0;
+    return double.tryParse(cleaned) ?? 0;
+  }
 }
 
 class _Lot {

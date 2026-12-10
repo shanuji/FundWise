@@ -249,8 +249,13 @@ class TradebookImport {
         final date = parseDate(value(row, 'trade date'));
         final quantity = _number(value(row, 'quantity'));
         final price = _number(value(row, 'price'));
-        final rawCharges = value(row, 'charges').replaceAll(',', '').trim();
-        final parsedCharges = double.tryParse(rawCharges);
+        final rawCharges = value(row, 'charges').trim();
+        final normalizedCharges = rawCharges
+            .replaceAll(',', '')
+            .replaceAll('₹', '')
+            .replaceAll(RegExp(r'INR', caseSensitive: false), '')
+            .trim();
+        final parsedCharges = double.tryParse(normalizedCharges);
         final validCharges = rawCharges.isNotEmpty &&
             parsedCharges != null && parsedCharges.isFinite && parsedCharges >= 0;
         final rowCharges = validCharges ? parsedCharges : 0.0;

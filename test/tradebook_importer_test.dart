@@ -110,6 +110,29 @@ void main() {
     expect(imported.trades.fold<double>(0, (sum, trade) => sum + trade.charges), closeTo(14, 0.0001));
   });
 
+
+  test('accepts timestamp, INR and currency-formatted broker headers and values', () {
+    final book = Excel.createExcel();
+    final sheet = book['Trades'];
+    _appendRow(sheet, [
+      'Trading Symbol', 'Trade Timestamp', 'Exchange', 'Transaction Type',
+      'Qty', 'Trade Price (INR)', 'Total Charges (INR)', 'Exchange Timestamp',
+    ]);
+    _appendRow(sheet, [
+      'ABC', '2026-01-01T10:15:30', 'NSE', 'B', '2', '₹1,250.50',
+      '₹10.00', '2026-01-01T10:15:30',
+    ]);
+
+    final imported = TradebookImport.parseXlsx(
+      Uint8List.fromList(book.encode()!),
+    );
+    expect(imported.hasPerTradeCharges, isTrue);
+    expect(imported.trades.single.price, 1250.50);
+    expect(imported.trades.single.charges, 10);
+    expect(imported.trades.single.tradeDate, DateTime(2026, 1, 1, 10, 15, 30));
+    expect(imported.positions.single.netQuantity, 2);
+  });
+
   test('rejects workbooks without tradebook headers', () {
     final book = Excel.createExcel();
     _appendRow(book['Sheet1'], ['Name', 'Value']);

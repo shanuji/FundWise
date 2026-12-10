@@ -451,11 +451,16 @@ class BasktIqLedger {
     Database? candidate;
     try {
       candidate = await openDatabase(temporaryPath, readOnly: true);
+      final integrity = await candidate.rawQuery('PRAGMA integrity_check');
+      if (integrity.isEmpty || integrity.first.values.first != 'ok') {
+        throw const FormatException('Backup database failed SQLite integrity validation.');
+      }
       final tables = await candidate.rawQuery(
         "SELECT name FROM sqlite_master WHERE type = 'table'");
       final names = tables.map((row) => row['name']).toSet();
       if (!names.contains('baskets') || !names.contains('ledger_transactions') ||
-          !names.contains('basket_holdings')) {
+          !names.contains('basket_holdings') || !names.contains('securities') ||
+          !names.contains('wallet_entries')) {
         throw const FormatException('Backup database is missing required BasktIQ tables.');
       }
     } catch (_) {
@@ -472,8 +477,28 @@ class BasktIqLedger {
     final shm = File('$databasePath-shm');
     if (await wal.exists()) await wal.delete();
     if (await shm.exists()) await shm.delete();
-    if (await File(databasePath).exists()) await File(databasePath).delete();
-    await temporaryFile.rename(databasePath);
+
+    // Keep the current database until the validated replacement is in place.
+    // If the final rename fails, put the original database back.
+    final previousPath = '$databasePath.pre-restore';
+    final previousFile = File(previousPath);
+    if (await previousFile.exists()) await previousFile.delete();
+    final currentFile = File(databasePath);
+    var movedCurrent = false;
+    try {
+      if (await currentFile.exists()) {
+        await currentFile.rename(previousPath);
+        movedCurrent = true;
+      }
+      await temporaryFile.rename(databasePath);
+    } catch (_) {
+      if (movedCurrent && !await currentFile.exists() && await previousFile.exists()) {
+        await previousFile.rename(databasePath);
+      }
+      await database;
+      rethrow;
+    }
+    if (await previousFile.exists()) await previousFile.delete();
     await database;
   }
 

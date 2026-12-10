@@ -24,7 +24,7 @@ Settings — theme, quote source, backup/restore, import preferences and privacy
 - OCR extracts candidate names, tickers and weights from an uploaded screenshot. The user reviews the extracted constituent list before calculation. Each row shows target percentage and equivalent whole-share quantity; editing either recalculates the other.
 - In a rebalance screenshot, the current target is authoritative; a negative change does not mean delete the stock.
 - Partial screenshots update only identified constituents; unmentioned constituents retain prior targets. Full replacement requires separate confirmation.
-- Target weights must be positive and total 99% within a small rounding tolerance; the remaining 1% is an intentional unallocated/cash buffer.
+- Target weights must be positive and total 100% within a small rounding tolerance. Any cash reserve is modelled separately and must not be hidden inside the target-weight total.
 - Keep target versions and effective dates. Editing targets must not rewrite historical transactions.
 - Archiving a basket must preserve its history.
 

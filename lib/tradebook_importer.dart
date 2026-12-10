@@ -230,6 +230,7 @@ class TradebookImport {
     final trades = <ImportedTrade>[];
     final skippedRowDetails = <String>[];
     var completePerTradeCharges = sections.every((s) => s.headers.containsKey('charges'));
+    final seenTradeReferences = <String>{};
     for (final section in sections) {
       String value(List<Data?> row, String key) {
         final index = section.headers[key];
@@ -274,20 +275,31 @@ class TradebookImport {
           skippedRowDetails.add('${section.sheetName} row ${rowIndex + 1}: ${issues.join(', ')}');
           continue;
         }
+        final exchange = value(row, 'exchange').trim().isEmpty
+            ? 'NSE'
+            : value(row, 'exchange').trim().toUpperCase();
+        final tradeId = value(row, 'trade id');
+        if (tradeId.isNotEmpty) {
+          final reference = '${exchange}::${symbol}::${tradeId}';
+          if (!seenTradeReferences.add(reference)) {
+            skippedRowDetails.add(
+              '${section.sheetName} row ${rowIndex + 1}: duplicate trade reference ${tradeId} for ${exchange}:${symbol}',
+            );
+            continue;
+          }
+        }
         trades.add(ImportedTrade(
           symbol: symbol,
           isin: value(row, 'isin'),
           tradeDate: date!,
-          exchange: value(row, 'exchange').trim().isEmpty
-              ? 'NSE'
-              : value(row, 'exchange').trim().toUpperCase(),
+          exchange: exchange,
           segment: value(row, 'segment'),
           series: value(row, 'series'),
           side: side,
           quantity: quantity,
           price: price,
           charges: rowCharges,
-          tradeId: value(row, 'trade id'),
+          tradeId: tradeId,
           orderId: value(row, 'order id'),
           executionTime: parseExecutionTime(value(row, 'order execution time'), date),
         ));

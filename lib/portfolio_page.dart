@@ -570,7 +570,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
           const SizedBox(height: 12),
           Row(children: [
             Expanded(child: _metric('Realised P&L', _money(_portfolioPerformance(marketValue).realisedPnl))),
-            Expanded(child: _metric('Trade XIRR', _portfolioPerformance(marketValue ?? 0).xirrPercent == null ? '—' : '${_portfolioPerformance(marketValue ?? 0).xirrPercent!.toStringAsFixed(2)}%')),
+            Expanded(child: _metric('Trade XIRR', _portfolioPerformance(marketValue).xirrPercent == null ? '—' : '${_portfolioPerformance(marketValue).xirrPercent!.toStringAsFixed(2)}%')),
           ]),
           const SizedBox(height: 8),
           const Text('Trade XIRR is based on dated buys, sells and current holdings value. It excludes external deposits/withdrawals and charges not included in the imported tradebook.', style: TextStyle(fontSize: 11, color: Color(0xFF58738B), height: 1.35)),
@@ -622,7 +622,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
               const SizedBox(height: 12),
               Row(children: [
                 Expanded(child: _metric('Unrealised return', percent == null ? '—' : '${percent.toStringAsFixed(2)}%', color: percent == null ? null : percent >= 0 ? _green : _red)),
-                Expanded(child: _metric('Trade XIRR', _performance(id, market).xirrPercent == null ? '—' : '${_performance(id, market).xirrPercent!.toStringAsFixed(2)}%')),
+                Expanded(child: _metric('Trade XIRR', _performance(id, allPricesAvailable ? market : null).xirrPercent == null ? '—' : '${_performance(id, allPricesAvailable ? market : null).xirrPercent!.toStringAsFixed(2)}%')),
               ]),
               const SizedBox(height: 10),
               Text('Trade XIRR uses dated buys, sells and current value; it excludes deposits, withdrawals and broker charges not present in the tradebook.', style: TextStyle(fontSize: 11, color: Color(0xFF58738B))),

@@ -281,11 +281,8 @@ class _PortfolioPageState extends State<PortfolioPage> {
         ),
       );
       if (accepted != true) return;
-      final trades = [...imported.trades]..sort((a, b) {
-        final byDate = a.tradeDate.compareTo(b.tradeDate);
-        if (byDate != 0) return byDate;
-        return (a.executionTime ?? a.tradeDate).compareTo(b.executionTime ?? b.tradeDate);
-      });
+      // The parser already applies date/time ordering with source-row order as a stable tie-breaker.
+      final trades = [...imported.trades];
       final simulated = <String, int>{};
       for (final trade in trades) {
         final symbol = trade.symbol.toUpperCase();

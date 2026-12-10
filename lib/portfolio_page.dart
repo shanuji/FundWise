@@ -188,7 +188,40 @@ class _PortfolioPageState extends State<PortfolioPage> {
       if (picked == null) return;
       final bytes = picked.files.single.bytes;
       if (bytes == null) throw const FormatException('Could not read the selected Excel file.');
-      final imported = TradebookImport.parseXlsx(bytes);
+      var imported = TradebookImport.parseXlsx(bytes);
+      if (!imported.hasPerTradeCharges) {
+        final chargesController = TextEditingController();
+        final totalCharges = await showDialog<double>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Add contract-note charges'),
+            content: TextField(
+              controller: chargesController,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Total brokerage + taxes (₹)',
+                helperText: 'Enter the total for this tradebook period. It will be allocated across fills by turnover.',
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+              FilledButton(
+                onPressed: () {
+                  final value = double.tryParse(chargesController.text.trim());
+                  if (value != null && value.isFinite && value >= 0) {
+                    Navigator.pop(dialogContext, value);
+                  }
+                },
+                child: const Text('Apply charges'),
+              ),
+            ],
+          ),
+        );
+        chargesController.dispose();
+        if (totalCharges == null) return;
+        imported = imported.withTotalCharges(totalCharges);
+      }
       if (imported.positions.any((p) => p.netQuantity < -0.000001)) {
         throw const FormatException('Net short positions are not supported for long-only basket reconciliation. No data was changed.');
       }
@@ -244,6 +277,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
           side: trade.side,
           quantity: trade.quantity.round(),
           price: trade.price,
+          charges: trade.charges,
           executedAt: trade.executionTime ?? trade.tradeDate,
           companyName: company,
           isin: trade.isin.isEmpty ? null : trade.isin,

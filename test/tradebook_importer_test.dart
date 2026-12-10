@@ -148,6 +148,19 @@ void main() {
     expect(imported.positions.single.realisedPnl, closeTo(2.6666667, 0.0001));
   });
 
+  test('allows broker trade IDs to be reused on a different trading date', () {
+    final book = Excel.createExcel();
+    final sheet = book['Trades'];
+    _appendRow(sheet, ['Symbol', 'Trade Date', 'Exchange', 'Trade Type', 'Quantity', 'Price', 'Trade ID']);
+    _appendRow(sheet, ['ABC', '2026-01-01', 'NSE', 'buy', 2, 100, 'DAY-ID']);
+    _appendRow(sheet, ['ABC', '2026-01-02', 'NSE', 'buy', 3, 110, 'DAY-ID']);
+
+    final imported = TradebookImport.parseXlsx(Uint8List.fromList(book.encode()!));
+    expect(imported.trades, hasLength(2));
+    expect(imported.skippedRows, 0);
+    expect(imported.positions.single.netQuantity, 5);
+  });
+
   test('preserves source row order when fills share the same timestamp', () {
     final book = Excel.createExcel();
     final sheet = book['Trades'];

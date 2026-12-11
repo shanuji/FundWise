@@ -678,6 +678,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
           trade.side == 'buy' ? current + trade.quantity : current - trade.quantity;
     }
 
+    setState(() => _busy = true);
     final id = DateTime.now().microsecondsSinceEpoch.toString();
     final saved = _SavedBasket(
       id,
@@ -750,6 +751,8 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       if (mounted) {
         setState(() => _error = 'Could not save basket to the local ledger: $error');
       }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -983,7 +986,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
               label: const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Text('Calculate share quantities')),
             ),
             const SizedBox(height: 8),
-            OutlinedButton.icon(onPressed: _saveBasket, icon: const Icon(Icons.bookmark_add_outlined), label: const Text('Save basket')),
+            OutlinedButton.icon(onPressed: _busy ? null : _saveBasket, icon: const Icon(Icons.bookmark_add_outlined), label: Text(_busy ? 'Saving…' : 'Save basket')),
           ],
           if (minimumForAllStocks != null) ...[
             const SizedBox(height: 12),

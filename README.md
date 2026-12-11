@@ -28,6 +28,7 @@ BasktIQ is an Android-first, local-first smallcase-style equity basket builder a
 - Cash is shared across baskets. Reservations are deducted from available cash.
 - Ledger holdings currently use aggregate weighted-average cost for the visible holding cost basis; the performance engine reconstructs FIFO realised P&L from ledger transactions. This is not a substitute for a broker tax-lot statement.
 - A tradebook import is a full-history replacement for the selected basket, not an incremental append: upload the complete history from the first acquisition date. Other baskets and shared cash are left unchanged. The ledger replacement is one SQLite transaction, and failed imports roll back without leaving partial holdings or trade rows.
+- Before replacing a basket, the ledger replays the imported BUY/SELL fills and verifies that the supplied open-position quantities match the replayed net quantities for each exchange and symbol. Duplicate transaction IDs, fractional quantities and mismatched position summaries are rejected before existing data is cleared.
 - Aggregate contract-note charges are allocated by turnover when per-trade charges are unavailable; per-fill allocation is approximate. Importing a CSV/XLSX tradebook is supported; Zerodha contract-note PDF parsing is not yet implemented.
 - Imported FIFO realised P&L and charge-adjusted cost basis are estimates from the available trade rows. Reconcile against the broker's contract notes and tax reports before relying on them.
 - OCR output, ticker matches and prices must be checked before trading.

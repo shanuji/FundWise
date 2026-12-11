@@ -663,13 +663,15 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     final runningQuantity = <String, double>{};
     for (final trade in _importedTradeRows) {
       final symbol = trade.symbol.toUpperCase();
-      final current = runningQuantity[symbol] ?? 0;
+      final exchange = trade.exchange.isEmpty ? 'NSE' : trade.exchange.toUpperCase();
+      final securityKey = '$exchange::$symbol';
+      final current = runningQuantity[securityKey] ?? 0;
       if (trade.side == 'sell' && current + 0.000001 < trade.quantity) {
         setState(() => _error =
             'Tradebook history for $symbol starts with a sell or is missing earlier buys. Upload the full tradebook from the date you started investing in this basket.');
         return;
       }
-      runningQuantity[symbol] =
+      runningQuantity[securityKey] =
           trade.side == 'buy' ? current + trade.quantity : current - trade.quantity;
     }
 
@@ -732,7 +734,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
         _saved.insert(0, saved);
         _error = null;
         _notice = importedTrades > 0
-            ? 'Basket saved with $importedTrades dated trade fills. Holdings now reflect the imported buys and sells. Broker cash deposits/withdrawals and charges are not included unless supplied separately.'
+            ? 'Basket saved with $importedTrades dated trade fills. Holdings now reflect the imported buys and sells. Broker cash deposits/withdrawals are not imported. Trade charges are included where available; aggregate charges are allocated by turnover when required.'
             : 'Basket and target version saved to the local ledger.';
       });
       await _persistSaved();

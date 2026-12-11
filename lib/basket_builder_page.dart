@@ -389,7 +389,9 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
         symbol: resolvedSymbol,
         name: name.text.trim(),
         exchange: old?.exchange ?? 'NSE',
-        weight: double.parse(weight.text),
+        weight: _editByWeights
+            ? double.parse(weight.text)
+            : ((int.tryParse(quantity.text) ?? 0) * double.parse(price.text) / (budget > 0 ? budget : 1) * 100),
         price: double.parse(price.text),
         quantity: int.tryParse(quantity.text) ?? 0,
         locked: true,
@@ -416,10 +418,10 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   Future<void> _refreshPrices() async {
     final symbols = _lines.map((line) => line.symbol).where((s) => s.trim().isNotEmpty).toSet().toList();
     if (symbols.isEmpty) {
-      setState(() => _error = 'Add or import stocks with NSE tickers before refreshing prices.');
+      setState(() => _error = 'Add or import stocks with NSE/BSE tickers before refreshing prices.');
       return;
     }
-    setState(() { _busy = true; _error = null; _notice = 'Fetching latest available NSE quotes…'; });
+    setState(() { _busy = true; _error = null; _notice = 'Fetching latest available NSE/BSE quotes…'; });
     try {
       final grouped = <String, List<String>>{};
       for (final line in _lines) { grouped.putIfAbsent(line.exchange.toUpperCase(), () => []).add(line.symbol); }
@@ -435,7 +437,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
         _allocation = null;
         _notice = updated == 0
             ? 'No quotes returned. The public no-key source may be unavailable or rate-limited. Prices were not changed.'
-            : 'Updated $updated of ${symbols.length} stocks from Yahoo Finance NSE quotes. Source is unofficial; quote timestamps reflect the provider market timestamp. Verify before trading.';
+            : 'Updated $updated of ${symbols.length} stocks from Yahoo Finance NSE/BSE quotes. Source is unofficial; quote timestamps reflect the provider market timestamp. Verify before trading.';
       });
     } catch (e) {
       if (mounted) setState(() { _busy = false; _error = 'Price refresh failed: $e'; });

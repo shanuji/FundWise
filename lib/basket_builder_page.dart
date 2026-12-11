@@ -512,6 +512,9 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       var imported = extension == 'csv'
           ? TradebookImport.parseCsv(bytes)
           : TradebookImport.parseXlsx(bytes);
+      if (imported.trades.any((trade) => trade.exchange.toUpperCase() != 'NSE')) {
+        throw const FormatException('Basket Builder currently creates NSE target baskets. Use Dashboard → Import / update tradebook for exchange-aware NSE/BSE portfolio reconciliation.');
+      }
       if (imported.skippedRows > 0) {
         await showDialog<void>(
           context: context,

@@ -167,7 +167,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     final flexible = _lines.where((line) => !line.locked).toList();
     if (_editByWeights) {
       final fixedWeight = _lines.where((line) => line.locked).fold<double>(0, (sum, line) => sum + line.weight);
-      final remainingWeight = (100 - fixedWeight).clamp(0.0, 100.0);
+      final remainingWeight = (100 - fixedWeight).clamp(0.0, 100.0).toDouble();
       final baseWeight = flexible.fold<double>(0, (sum, line) => sum + line.weight);
       for (final line in flexible) {
         line.weight = baseWeight > 0 ? remainingWeight * line.weight / baseWeight : (flexible.isEmpty ? 0 : remainingWeight / flexible.length);
@@ -175,7 +175,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       for (final line in _lines) { if (line.price > 0 && budget > 0) line.quantity = (budget * line.weight / 100 / line.price).round(); }
     } else {
       final fixedValue = _lines.where((line) => line.locked).fold<double>(0, (sum, line) => sum + line.quantity * line.price);
-      final remainingValue = (budget - fixedValue).clamp(0.0, budget);
+      final remainingValue = (budget - fixedValue).clamp(0.0, budget).toDouble();
       final baseWeight = flexible.fold<double>(0, (sum, line) => sum + line.weight);
       for (final line in flexible) {
         if (line.price > 0 && flexible.isNotEmpty) {

@@ -203,6 +203,30 @@ void main() {
     expect(imported.skippedRowDetails.single, contains('cash equities only'));
   });
 
+  test('keeps weighted-average remaining cost while realised P&L stays FIFO', () {
+    final book = Excel.createExcel();
+    final sheet = book['Trades'];
+    _appendRow(sheet, [
+      'Symbol', 'Trade Date', 'Exchange', 'Trade Type',
+      'Quantity', 'Price', 'Total Charges',
+    ]);
+    _appendRow(sheet, ['ABC', '2026-01-01', 'NSE', 'buy', 10, 100, 10]);
+    _appendRow(sheet, ['ABC', '2026-01-02', 'NSE', 'buy', 10, 200, 20]);
+    _appendRow(sheet, ['ABC', '2026-01-03', 'NSE', 'sell', 10, 150, 10]);
+
+    final imported = TradebookImport.parseXlsx(
+      Uint8List.fromList(book.encode()!),
+    );
+    final position = imported.positions.single;
+    expect(position.netQuantity, 10);
+    // Weighted average of the two buys, including buy charges, remains the
+    // holding cost after a partial sale; it is not the remaining FIFO lot cost.
+    expect(position.averageCost, closeTo(151.5, 0.0001));
+    expect(position.costValue, closeTo(1515, 0.0001));
+    // FIFO realised P&L uses the first buy lot and both sides' charges.
+    expect(position.realisedPnl, closeTo(480, 0.0001));
+  });
+
   test('rejects workbooks without tradebook headers', () {
     final book = Excel.createExcel();
     _appendRow(book['Sheet1'], ['Name', 'Value']);

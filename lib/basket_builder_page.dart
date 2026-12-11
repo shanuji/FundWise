@@ -993,7 +993,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
               PopupMenuButton<String>(
                 tooltip: 'Import portfolio',
                 onSelected: (value) { if (value == 'tradebook') _importTradebook(); },
-                itemBuilder: (_) => const [PopupMenuItem(value: 'tradebook', child: Text('Import Excel tradebook'))],
+                itemBuilder: (_) => const [PopupMenuItem(value: 'tradebook', child: Text('Import tradebook (CSV / XLSX)'))],
                 icon: const Icon(Icons.file_upload_outlined, color: _blue),
               ),
               IconButton(onPressed: _busy ? null : () => _editLine(), icon: const Icon(Icons.add_circle, color: _blue), tooltip: 'Add stock'),

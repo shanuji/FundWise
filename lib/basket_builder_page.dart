@@ -308,7 +308,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                 TextFormField(
                   controller: symbol,
                   textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(labelText: 'NSE symbol'),
+                  decoration: InputDecoration(labelText: '${old?.exchange ?? 'NSE'} symbol'),
                   validator: (v) => null,
                 ),
                 TextFormField(
@@ -675,7 +675,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     }
     final missingTickers = _lines.where((line) => line.symbol.trim().isEmpty).map((line) => line.name).toList();
     if (missingTickers.isNotEmpty) {
-      setState(() { _error = 'NSE ticker missing for: ${missingTickers.join(', ')}. Edit those stocks before calculating.'; _allocation = null; });
+      setState(() { _error = 'Ticker missing for: ${missingTickers.join(', ')}. Edit those stocks before calculating.'; _allocation = null; });
       return;
     }
     final missingPrices = _lines.where((line) => !line.price.isFinite || line.price <= 0).map((line) => line.name).toList();
@@ -683,9 +683,9 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       setState(() { _error = 'Enter a valid current share price for: ${missingPrices.join(', ')}. Tap Refresh prices or enter prices manually.'; _allocation = null; });
       return;
     }
-    final symbols = _lines.map((line) => line.symbol.trim().toUpperCase()).toList();
+    final symbols = _lines.map((line) => '${line.exchange.toUpperCase()}::${line.symbol.trim().toUpperCase()}').toList();
     if (symbols.toSet().length != symbols.length) {
-      setState(() { _error = 'Duplicate NSE symbols found. Keep each stock only once.'; _allocation = null; });
+      setState(() { _error = 'Duplicate exchange + ticker pairs found. Keep each listing only once.'; _allocation = null; });
       return;
     }
     if ((_weightTotal - 100).abs() > 0.05) {
@@ -977,7 +977,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                 ..._tradebookPositions.where((p) => p.netQuantity != 0).map((p) => ListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  title: Text(p.symbol, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  title: Text('${p.exchange} · ${p.symbol}', style: const TextStyle(fontWeight: FontWeight.w700)),
                   subtitle: Text('Net qty ${p.netQuantity.toStringAsFixed(0)} • Avg cost ₹${p.averageCost.toStringAsFixed(2)}'),
                   trailing: Text('₹${p.realisedPnl.toStringAsFixed(2)}', style: TextStyle(fontWeight: FontWeight.w700, color: p.realisedPnl >= 0 ? _green : _red)),
                 )),
@@ -1037,6 +1037,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                           if (value == 'edit') _editLine(index);
                           if (value == 'delete') setState(() {
                             _lines.removeAt(index);
+                            for (final remaining in _lines) { remaining.locked = false; }
                             _normalizeWeights();
                             _allocation = null;
                           });

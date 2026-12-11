@@ -21,28 +21,40 @@ const _red = Color(0xFFCF4354);
 class _DraftLine {
   String symbol;
   String name;
+  String exchange;
   double weight;
   double price;
+  int quantity;
+  bool locked;
 
   _DraftLine({
     required this.symbol,
     required this.name,
+    this.exchange = 'NSE',
     required this.weight,
     required this.price,
+    this.quantity = 0,
+    this.locked = false,
   });
 
   Map<String, Object?> toJson() => {
         'symbol': symbol,
         'name': name,
+        'exchange': exchange,
         'weight': weight,
         'price': price,
+        'quantity': quantity,
+        'locked': locked,
       };
 
   factory _DraftLine.fromJson(Map<String, Object?> json) => _DraftLine(
         symbol: (json['symbol'] as String?) ?? '',
         name: (json['name'] as String?) ?? '',
+        exchange: (json['exchange'] as String?) ?? 'NSE',
         weight: (json['weight'] as num?)?.toDouble() ?? 0,
         price: (json['price'] as num?)?.toDouble() ?? 0,
+        quantity: (json['quantity'] as num?)?.toInt() ?? 0,
+        locked: (json['locked'] as bool?) ?? false,
       );
 }
 
@@ -87,6 +99,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   List<String> _tradebookSkippedDetails = [];
   BasketAllocation? _allocation;
   bool _busy = false;
+  bool _editByWeights = true;
   String? _error;
   String? _notice;
 
@@ -356,12 +369,14 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     }
     setState(() { _busy = true; _error = null; _notice = 'Fetching latest available NSE quotes…'; });
     try {
-      final quotes = await _priceProvider.fetchQuotes(symbols);
+      final grouped = <String, List<String>>{};
+      for (final line in _lines) { grouped.putIfAbsent(line.exchange.toUpperCase(), () => []).add(line.symbol); }
+      final quotes = await _priceProvider.fetchQuotesByExchange(grouped);
       if (!mounted) return;
       setState(() {
         var updated = 0;
         for (final line in _lines) {
-          final quote = quotes[line.symbol.toUpperCase()];
+          final quote = quotes['${line.exchange.toUpperCase()}::${line.symbol.toUpperCase()}'];
           if (quote != null) { line.price = quote.price; updated++; }
         }
         _busy = false;
@@ -512,9 +527,6 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       var imported = extension == 'csv'
           ? TradebookImport.parseCsv(bytes)
           : TradebookImport.parseXlsx(bytes);
-      if (imported.trades.any((trade) => trade.exchange.toUpperCase() != 'NSE')) {
-        throw const FormatException('Basket Builder currently creates NSE target baskets. Use Dashboard → Import / update tradebook for exchange-aware NSE/BSE portfolio reconciliation.');
-      }
       if (imported.skippedRows > 0) {
         await showDialog<void>(
           context: context,
@@ -577,7 +589,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       final lines = <_DraftLine>[];
       for (final position in open) {
         final name = await NseSymbolLookup.nameForSymbol(position.symbol) ?? position.symbol;
-        lines.add(_DraftLine(symbol: position.symbol, name: name, weight: weight, price: 0));
+        lines.add(_DraftLine(symbol: position.symbol, name: name, exchange: position.exchange, weight: weight, price: 0, quantity: position.netQuantity.round()));
       }
       if (!mounted) return;
       setState(() {
@@ -650,8 +662,8 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       return;
     }
     if (_lines.any((line) => line.symbol.trim().isEmpty) ||
-        _lines.map((line) => line.symbol.trim().toUpperCase()).toSet().length != _lines.length) {
-      setState(() => _error = 'Resolve every NSE ticker and remove duplicates before saving.');
+        _lines.map((line) => '${line.exchange.toUpperCase()}::${line.symbol.trim().toUpperCase()}').toSet().length != _lines.length) {
+      setState(() => _error = 'Resolve every exchange + ticker pair and remove duplicates before saving.');
       return;
     }
     final name = _nameController.text.trim();
@@ -726,7 +738,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
         effectiveAt: DateTime.now(),
         targets: _lines.map((line) => <String, Object?>{
           'symbol': line.symbol,
-          'exchange': 'NSE',
+          'exchange': line.exchange.toUpperCase(),
           'company_name': line.name,
           'target_weight': line.weight,
         }).toList(),
@@ -952,7 +964,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                     final line = _lines[index];
                     return ListTile(
                       title: Text(line.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, color: _navy, fontSize: 14)),
-                      subtitle: Text(line.price > 0 ? '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  ${_draftQuantity(line)} shares  •  ₹${line.price.toStringAsFixed(2)}' : '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  Price needed', style: TextStyle(color: line.price > 0 && line.symbol.isNotEmpty ? const Color(0xFF58738B) : _red, fontSize: 12)),
+                      subtitle: Text(line.price > 0 ? '${line.exchange} · ${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  ${_draftQuantity(line)} shares  •  ₹${line.price.toStringAsFixed(2)}' : '${line.exchange} · ${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  Price needed', style: TextStyle(color: line.price > 0 && line.symbol.isNotEmpty ? const Color(0xFF58738B) : _red, fontSize: 12)),
                       leading: CircleAvatar(radius: 23, backgroundColor: const Color(0xFFDDF1FB), child: Text('${line.weight.toStringAsFixed(2)}%', style: const TextStyle(fontSize: 11, color: _blue, fontWeight: FontWeight.bold))),
                       dense: true,
                       minVerticalPadding: 8,

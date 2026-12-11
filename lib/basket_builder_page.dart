@@ -155,9 +155,52 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   }
 
   int _draftQuantity(_DraftLine line) {
+    if (!_editByWeights) return line.quantity;
     final budget = double.tryParse(_budgetController.text.trim()) ?? 0;
     if (budget <= 0 || line.price <= 0) return 0;
     return (budget * line.weight / 100 / line.price).round();
+  }
+
+  void _rebalanceAfterEdit(int editedIndex) {
+    final budget = double.tryParse(_budgetController.text.trim()) ?? 0;
+    _lines[editedIndex].locked = true;
+    final flexible = _lines.where((line) => !line.locked).toList();
+    if (_editByWeights) {
+      final fixedWeight = _lines.where((line) => line.locked).fold<double>(0, (sum, line) => sum + line.weight);
+      final remainingWeight = (100 - fixedWeight).clamp(0.0, 100.0);
+      final baseWeight = flexible.fold<double>(0, (sum, line) => sum + line.weight);
+      for (final line in flexible) {
+        line.weight = baseWeight > 0 ? remainingWeight * line.weight / baseWeight : (flexible.isEmpty ? 0 : remainingWeight / flexible.length);
+      }
+      for (final line in _lines) { if (line.price > 0 && budget > 0) line.quantity = (budget * line.weight / 100 / line.price).round(); }
+    } else {
+      final fixedValue = _lines.where((line) => line.locked).fold<double>(0, (sum, line) => sum + line.quantity * line.price);
+      final remainingValue = (budget - fixedValue).clamp(0.0, budget);
+      final baseWeight = flexible.fold<double>(0, (sum, line) => sum + line.weight);
+      for (final line in flexible) {
+        if (line.price > 0 && flexible.isNotEmpty) {
+          final share = baseWeight > 0 ? line.weight / baseWeight : 1 / flexible.length;
+          line.quantity = (remainingValue * share / line.price).floor();
+        }
+      }
+      final invested = _lines.fold<double>(0, (sum, line) => sum + line.quantity * line.price);
+      if (invested > 0) {
+        for (final line in _lines) line.weight = line.quantity * line.price / invested * 100;
+        _lines.last.weight += 100 - _weightTotal;
+      }
+    }
+  }
+
+  void _changeEditMode(bool byWeights) {
+    setState(() {
+      _editByWeights = byWeights;
+      final budget = double.tryParse(_budgetController.text.trim()) ?? 0;
+      for (final line in _lines) {
+        line.locked = false;
+        line.quantity = budget > 0 && line.price > 0 ? (budget * line.weight / 100 / line.price).round() : 0;
+      }
+      _allocation = null;
+    });
   }
 
   Future<void> _editLine([int? index]) async {
@@ -173,7 +216,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     final quantity = TextEditingController(
       text: old == null || old.price <= 0 || budget <= 0
           ? ''
-          : (budget * old.weight / 100 / old.price).round().toString(),
+          : (_editByWeights ? (budget * old.weight / 100 / old.price).round() : old.quantity).toString(),
     );
     var syncingFields = false;
     void weightChanged(String value) {
@@ -266,6 +309,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                 TextFormField(
                   controller: weight,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  readOnly: !_editByWeights,
                   decoration: const InputDecoration(labelText: 'Target weight (%)'),
                   onChanged: weightChanged,
                   validator: (v) {
@@ -278,6 +322,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                 TextFormField(
                   controller: quantity,
                   keyboardType: TextInputType.number,
+                  readOnly: _editByWeights,
                   decoration: const InputDecoration(labelText: 'Estimated shares (whole quantity)'),
                   onChanged: quantityChanged,
                   validator: (v) {
@@ -337,8 +382,11 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       final line = _DraftLine(
         symbol: resolvedSymbol,
         name: name.text.trim(),
+        exchange: old?.exchange ?? 'NSE',
         weight: double.parse(weight.text),
         price: double.parse(price.text),
+        quantity: int.tryParse(quantity.text) ?? 0,
+        locked: true,
       );
       setState(() {
         if (index == null) {
@@ -346,9 +394,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
         } else {
           _lines[index] = line;
         }
-        // Quantity edits change one constituent's rupee value. Renormalise
-        // every constituent together so the basket never displays 300% etc.
-        _normalizeWeights();
+        _rebalanceAfterEdit(index ?? _lines.length - 1);
         _allocation = null;
         _error = null;
       });
@@ -644,11 +690,11 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       final result = _optimizer.calculate(
         budget: budget,
         constituents: _lines.map((line) => BasketConstituent(
-          symbol: line.symbol,
+          symbol: '${line.exchange.toUpperCase()}::${line.symbol}',
           name: line.name,
           targetWeight: line.weight,
         )).toList(),
-        prices: {for (final line in _lines) line.symbol.toUpperCase(): line.price},
+        prices: {for (final line in _lines) '${line.exchange.toUpperCase()}::${line.symbol.toUpperCase()}': line.price},
       );
       setState(() { _allocation = result; _error = null; _notice = null; });
     } catch (e) {
@@ -698,8 +744,10 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       _lines.map((line) => _DraftLine(
         symbol: line.symbol,
         name: line.name,
+        exchange: line.exchange,
         weight: line.weight,
         price: line.price,
+        quantity: line.quantity,
       )).toList(),
     );
 
@@ -882,6 +930,14 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
             ),
           ),
           const Text('Constituents', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: _navy)),
+          if (_lines.isNotEmpty) Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: SegmentedButton<bool>(
+              segments: const [ButtonSegment(value: true, label: Text('Edit by weights')), ButtonSegment(value: false, label: Text('Edit by quantity'))],
+              selected: {_editByWeights},
+              onSelectionChanged: (selection) => _changeEditMode(selection.first),
+            ),
+          ),
           const SizedBox(height: 6),
           Wrap(
             spacing: 4,

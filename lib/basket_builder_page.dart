@@ -695,6 +695,40 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       return;
     }
     try {
+      if (!_editByWeights) {
+        final lines = _lines.map((line) {
+          final constituent = BasketConstituent(
+            symbol: '${line.exchange.toUpperCase()}::${line.symbol}',
+            name: line.name,
+            targetWeight: line.weight,
+          );
+          final quantity = line.quantity;
+          final value = quantity * line.price;
+          return BasketAllocationLine(
+            constituent: constituent,
+            price: line.price,
+            quantity: quantity,
+            targetValue: budget * line.weight / 100,
+            allocatedValue: value,
+          );
+        }).toList();
+        final deployed = lines.fold<double>(0, (sum, line) => sum + line.allocatedValue);
+        if (deployed > budget + 0.000001) {
+          setState(() { _error = 'Your locked quantities cost ₹${deployed.toStringAsFixed(2)}, which exceeds the investment amount by ₹${(deployed - budget).toStringAsFixed(2)}. Reduce a locked quantity or increase the budget.'; _allocation = null; });
+          return;
+        }
+        setState(() {
+          _allocation = BasketAllocation(
+            budget: budget,
+            deployed: deployed,
+            cashRemaining: budget - deployed,
+            lines: lines,
+          );
+          _error = null;
+          _notice = null;
+        });
+        return;
+      }
       final result = _optimizer.calculate(
         budget: budget,
         constituents: _lines.map((line) => BasketConstituent(

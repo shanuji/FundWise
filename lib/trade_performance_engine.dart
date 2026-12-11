@@ -30,7 +30,9 @@ class TradePerformanceEngine {
       final bSide = (b['side'] as String).toUpperCase();
       if (aSide == 'TRANSFER_OUT' && bSide == 'TRANSFER_IN') return -1;
       if (aSide == 'TRANSFER_IN' && bSide == 'TRANSFER_OUT') return 1;
-      return 0;
+      // Deterministic tie-break for broker fills sharing an execution time.
+      // Tradebook import IDs are zero-padded source-row sequence numbers.
+      return (a['id']?.toString() ?? '').compareTo(b['id']?.toString() ?? '');
     });
     final lots = <String, List<_Lot>>{};
     final pendingTransfers = <String, List<_Lot>>{};

@@ -197,7 +197,11 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       final budget = double.tryParse(_budgetController.text.trim()) ?? 0;
       for (final line in _lines) {
         line.locked = false;
-        line.quantity = budget > 0 && line.price > 0 ? (budget * line.weight / 100 / line.price).round() : 0;
+        // Preserve quantities supplied by a tradebook or already calculated
+        // in the previous mode. Only initialise missing quantities (e.g. OCR).
+        if (line.quantity <= 0 && budget > 0 && line.price > 0) {
+          line.quantity = (budget * line.weight / 100 / line.price).round();
+        }
       }
       _allocation = null;
     });
@@ -642,7 +646,9 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       final weight = 100.0 / open.length;
       final lines = <_DraftLine>[];
       for (final position in open) {
-        final name = await NseSymbolLookup.nameForSymbol(position.symbol) ?? position.symbol;
+        final name = position.exchange.toUpperCase() == 'NSE'
+            ? await NseSymbolLookup.nameForSymbol(position.symbol) ?? position.symbol
+            : position.symbol;
         lines.add(_DraftLine(symbol: position.symbol, name: name, exchange: position.exchange, weight: weight, price: 0, quantity: position.netQuantity.round()));
       }
       if (!mounted) return;
@@ -803,7 +809,9 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
         }
         final symbol = trade.symbol.toUpperCase();
         final exchange = trade.exchange.isEmpty ? 'NSE' : trade.exchange.toUpperCase();
-        final companyName = await NseSymbolLookup.nameForSymbol(symbol) ?? symbol;
+        final companyName = exchange == 'NSE'
+            ? await NseSymbolLookup.nameForSymbol(symbol) ?? symbol
+            : symbol;
         final dateKey = trade.tradeDate.toIso8601String().split('T').first;
         final brokerRef = trade.tradeId.trim().isNotEmpty
             ? trade.tradeId.trim()

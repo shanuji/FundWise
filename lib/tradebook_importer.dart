@@ -260,12 +260,20 @@ class TradebookImport {
         final validCharges = rawCharges.isNotEmpty &&
             parsedCharges != null && parsedCharges.isFinite && parsedCharges >= 0;
         final rowCharges = validCharges ? parsedCharges : 0.0;
+        final segment = value(row, 'segment');
+        final segmentKey = segment.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+        const derivativeSegments = {
+          'NFO', 'BFO', 'CDS', 'BCD', 'MCX', 'NSEFO', 'BSEFO', 'FO', 'FNO',
+        };
         final issues = <String>[];
         if (symbol.isEmpty) issues.add('missing symbol');
         if (side.isEmpty) issues.add('unsupported trade type');
         if (date == null) issues.add('invalid trade date');
         if (!quantity.isFinite || quantity <= 0) issues.add('invalid quantity');
         if (!price.isFinite || price <= 0) issues.add('invalid price');
+        if (derivativeSegments.contains(segmentKey)) {
+          issues.add('non-equity segment $segment; BasktIQ imports cash equities only');
+        }
         if (symbol.isNotEmpty && side.isNotEmpty && date != null &&
             quantity.isFinite && quantity > 0 && price.isFinite && price > 0 &&
             !validCharges) {

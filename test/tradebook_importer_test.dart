@@ -188,6 +188,21 @@ void main() {
     expect(imported.skippedRowDetails.single, contains('duplicate trade reference DUP-1'));
   });
 
+  test('flags derivative rows instead of importing them as equity holdings', () {
+    final book = Excel.createExcel();
+    final sheet = book['Trades'];
+    _appendRow(sheet, ['Symbol', 'Trade Date', 'Exchange', 'Segment', 'Trade Type', 'Quantity', 'Price', 'Trade ID']);
+    _appendRow(sheet, ['ABC', '2026-01-01', 'NSE', 'EQ', 'buy', 10, 100, 'EQ-1']);
+    _appendRow(sheet, ['NIFTY', '2026-01-01', 'NSE', 'NFO', 'buy', 50, 100, 'FO-1']);
+
+    final imported = TradebookImport.parseXlsx(Uint8List.fromList(book.encode()!));
+    expect(imported.trades, hasLength(1));
+    expect(imported.positions, hasLength(1));
+    expect(imported.positions.single.symbol, 'ABC');
+    expect(imported.skippedRows, 1);
+    expect(imported.skippedRowDetails.single, contains('cash equities only'));
+  });
+
   test('rejects workbooks without tradebook headers', () {
     final book = Excel.createExcel();
     _appendRow(book['Sheet1'], ['Name', 'Value']);

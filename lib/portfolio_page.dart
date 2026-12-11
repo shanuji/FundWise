@@ -199,7 +199,6 @@ class _PortfolioPageState extends State<PortfolioPage> {
   }
 
   Future<void> _importIntoBasket(String basketId, String basketName) async {
-    Uint8List? rollbackBackup;
     try {
       final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['xlsx', 'csv'], withData: true);
       if (picked == null) return;
@@ -316,7 +315,6 @@ class _PortfolioPageState extends State<PortfolioPage> {
         }
         simulated[securityKey] = trade.side == 'buy' ? current + qty : current - qty;
       }
-      rollbackBackup = await _ledger.exportDatabaseBytes();
       final ledgerTrades = <Map<String, Object?>>[];
       for (var i = 0; i < trades.length; i++) {
         final trade = trades[i];
@@ -356,9 +354,9 @@ class _PortfolioPageState extends State<PortfolioPage> {
       await _refresh();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Rebuilt $basketName from $importedCount fills. Holdings now match the uploaded tradebook quantities.')));
     } catch (error) {
-      if (rollbackBackup != null) {
-        try { await _ledger.restoreDatabaseBytes(rollbackBackup); } catch (_) { }
-      }
+      // replaceBasketFromTradebook is one SQLite transaction and rolls back
+      // internally. Avoid exporting/restoring the entire database here:
+      // a post-commit UI error must never undo a successful import.
       if (mounted) setState(() => _error = 'Could not reconcile $basketName: $error');
       await _refresh();
     }

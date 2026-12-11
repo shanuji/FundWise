@@ -170,9 +170,10 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     return (budget * line.weight / 100 / line.price).round();
   }
 
-  void _rebalanceAfterEdit(int editedIndex) {
+  void _rebalanceAfterEdit(int? editedIndex) {
     final budget = double.tryParse(_budgetController.text.trim()) ?? 0;
-    _lines[editedIndex].locked = true;
+    if (!budget.isFinite || budget <= 0) return;
+    if (editedIndex != null) _lines[editedIndex].locked = true;
     final flexible = _lines.where((line) => !line.locked).toList();
     if (_editByWeights) {
       final fixedWeight = _lines.where((line) => line.locked).fold<double>(0, (sum, line) => sum + line.weight);
@@ -184,6 +185,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       for (final line in _lines) { if (line.price > 0 && budget > 0) line.quantity = (budget * line.weight / 100 / line.price).round(); }
     } else {
       final fixedValue = _lines.where((line) => line.locked).fold<double>(0, (sum, line) => sum + line.quantity * line.price);
+      if (fixedValue > budget + 0.000001) return;
       final remainingValue = (budget - fixedValue).clamp(0.0, budget).toDouble();
       final baseWeight = flexible.fold<double>(0, (sum, line) => sum + line.weight);
       final targets = flexible.map((line) => baseWeight > 0
@@ -482,6 +484,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
           final quote = quotes['${line.exchange.toUpperCase()}::${line.symbol.toUpperCase()}'];
           if (quote != null) { line.price = quote.price; updated++; }
         }
+        _rebalanceAfterEdit(null);
         _busy = false;
         _allocation = null;
         _notice = updated == 0
@@ -1028,7 +1031,15 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                     controller: _budgetController,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     decoration: const InputDecoration(prefixText: '₹ ', hintText: 'e.g. 100000'),
-                    onChanged: (_) => setState(() => _allocation = null),
+                    onChanged: (_) {
+                      final value = double.tryParse(_budgetController.text.trim());
+                      setState(() {
+                        _allocation = null;
+                        if (value != null && value.isFinite && value > 0) {
+                          _rebalanceAfterEdit(null);
+                        }
+                      });
+                    },
                   ),
                 ],
               ),

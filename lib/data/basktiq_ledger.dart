@@ -267,7 +267,10 @@ class BasktIqLedger {
     final total = targets.fold<double>(0,
         (sum, row) => sum + (row['target_weight'] as num).toDouble());
     if ((total - 100).abs() > 0.05 ||
-        targets.any((row) => (row['target_weight'] as num).toDouble() <= 0)) {
+        targets.any((row) {
+          final weight = (row['target_weight'] as num).toDouble();
+          return !weight.isFinite || weight <= 0 || weight > 100;
+        })) {
       throw ArgumentError('Target weights must total 100%.');
     }
     final seenReferences = <String>{};
@@ -277,7 +280,11 @@ class BasktIqLedger {
       final symbol = (trade['symbol'] as String).trim().toUpperCase();
       final exchange = ((trade['exchange'] as String?) ?? 'NSE').trim().toUpperCase();
       final side = (trade['side'] as String).trim().toUpperCase();
-      final quantity = (trade['quantity'] as num).toInt();
+      final rawQuantity = trade['quantity'] as num;
+      if (!rawQuantity.isFinite || rawQuantity.toDouble() != rawQuantity.toInt().toDouble()) {
+        throw ArgumentError('Equity trade quantities must be finite whole shares.');
+      }
+      final quantity = rawQuantity.toInt();
       final price = (trade['price'] as num).toDouble();
       final charges = ((trade['charges'] as num?) ?? 0).toDouble();
       final sourceId = (trade['source_trade_id'] as String).trim();
@@ -307,6 +314,9 @@ class BasktIqLedger {
         final symbol = (row['symbol'] as String).trim().toUpperCase();
         final exchange = ((row['exchange'] as String?) ?? 'NSE').trim().toUpperCase();
         final companyName = (row['company_name'] as String?) ?? symbol;
+        if (symbol.isEmpty || exchange.isEmpty) {
+          throw ArgumentError('Target symbol and exchange are required.');
+        }
         await txn.insert('securities', {
           'symbol': symbol, 'exchange': exchange,
           'isin': row['isin'], 'company_name': companyName.trim(),

@@ -520,7 +520,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
             content: SizedBox(
               width: double.maxFinite,
               child: SingleChildScrollView(
-                child: SelectableText(imported.skippedRowDetails.join('\\n')),
+                child: SelectableText(imported.skippedRowDetails.join('\n')),
               ),
             ),
             actions: [

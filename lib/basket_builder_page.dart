@@ -628,7 +628,34 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
 
     try {
       final ledger = BasktIqLedger.instance;
-      await ledger.createBasketWithTargets(
+      final ledgerTrades = <Map<String, Object?>>[];
+      for (var index = 0; index < _importedTradeRows.length; index++) {
+        final trade = _importedTradeRows[index];
+        if (trade.quantity != trade.quantity.roundToDouble()) {
+          throw StateError('Fractional equity quantity for ' + trade.symbol + '; review this row before importing.');
+        }
+        final symbol = trade.symbol.toUpperCase();
+        final exchange = trade.exchange.isEmpty ? 'NSE' : trade.exchange.toUpperCase();
+        final companyName = await NseSymbolLookup.nameForSymbol(symbol) ?? symbol;
+        final dateKey = trade.tradeDate.toIso8601String().split('T').first;
+        final brokerRef = trade.tradeId.trim().isNotEmpty
+            ? trade.tradeId.trim()
+            : '${trade.executionTime?.microsecondsSinceEpoch ?? index}-${trade.side}-${trade.quantity}-${trade.price}';
+        ledgerTrades.add({
+          'transaction_id': 'HIST-$id-${index.toString().padLeft(8, '0')}',
+          'source_trade_id': 'BASKET-$id-$dateKey-$exchange-$symbol-$brokerRef',
+          'symbol': symbol,
+          'exchange': exchange,
+          'side': trade.side,
+          'quantity': trade.quantity.round(),
+          'price': trade.price,
+          'charges': trade.charges,
+          'executed_at': trade.executionTime ?? trade.tradeDate,
+          'company_name': companyName,
+          'isin': trade.isin.isEmpty ? null : trade.isin,
+        });
+      }
+      await ledger.createBasketWithTargetsAndTrades(
         id: id,
         name: name,
         effectiveAt: DateTime.now(),
@@ -638,36 +665,9 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
           'company_name': line.name,
           'target_weight': line.weight,
         }).toList(),
+        trades: ledgerTrades,
       );
-      // Import every dated fill into this basket, not just a closing-position
-      // snapshot. Tradebook fills are basket-scoped and idempotent on re-import.
-      var importedTrades = 0;
-      for (var index = 0; index < _importedTradeRows.length; index++) {
-        final trade = _importedTradeRows[index];
-        if (trade.quantity != trade.quantity.roundToDouble()) {
-          throw StateError('Fractional equity quantity for ${trade.symbol}; review this row before importing.');
-        }
-        final symbol = trade.symbol.toUpperCase();
-        final companyName = await NseSymbolLookup.nameForSymbol(symbol) ?? symbol;
-        final brokerRef = trade.tradeId.trim().isNotEmpty
-            ? trade.tradeId.trim()
-            : '${trade.tradeDate.toIso8601String()}-${trade.side}-${trade.quantity}-${trade.price}-$index';
-        final sourceRef = 'BASKET-$id-$symbol-$brokerRef-$index';
-        final imported = await ledger.importHistoricalTrade(
-          transactionId: 'HIST-$id-$index',
-          sourceTradeId: sourceRef,
-          basketId: id,
-          symbol: symbol,
-          exchange: trade.exchange.isEmpty ? 'NSE' : trade.exchange,
-          side: trade.side,
-          quantity: trade.quantity.round(),
-          price: trade.price,
-          executedAt: trade.executionTime ?? trade.tradeDate,
-          companyName: companyName,
-          isin: trade.isin.isEmpty ? null : trade.isin,
-        );
-        if (imported) importedTrades++;
-      }
+      final importedTrades = ledgerTrades.length;
       if (!mounted) return;
       setState(() {
         _saved.insert(0, saved);

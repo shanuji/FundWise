@@ -951,8 +951,8 @@ class BasktIqLedger {
       );
       if (duplicate.isNotEmpty) return;
       await _requireBasket(txn, basketId);
-      await _requireSecurity(txn, symbol, exchange);
-      final key = [symbol.toUpperCase(), exchange.toUpperCase()];
+      await _requireSecurity(txn, normalizedSymbol, normalizedExchange);
+      final key = [normalizedSymbol, normalizedExchange];
       final allocation = await _allocation(txn, basketId, key);
       if (allocation.quantity < quantity) {
         throw StateError(
@@ -1001,17 +1001,42 @@ class BasktIqLedger {
     required int quantity,
     required DateTime transferredAt,
   }) async {
-    if (quantity <= 0 || fromBasketId == toBasketId) {
-      throw ArgumentError('A positive transfer between different baskets is required.');
+    final reference = transferId.trim();
+    final normalizedSymbol = symbol.trim().toUpperCase();
+    final normalizedExchange = exchange.trim().toUpperCase();
+    if (reference.isEmpty || normalizedSymbol.isEmpty ||
+        normalizedExchange.isEmpty || quantity <= 0 ||
+        fromBasketId == toBasketId) {
+      throw ArgumentError('A valid positive transfer between different baskets is required.');
     }
     final db = await database;
     await db.transaction((txn) async {
-      final existingTransfer = await txn.query(
-        'ledger_transactions',
-        where: 'id = ?',
-        whereArgs: ['$transferId-OUT'],
-      );
-      if (existingTransfer.isNotEmpty) return;
+      final existingOut = await txn.query('ledger_transactions',
+          where: 'id = ?', whereArgs: ['$reference-OUT']);
+      final existingIn = await txn.query('ledger_transactions',
+          where: 'id = ?', whereArgs: ['$reference-IN']);
+      if (existingOut.isNotEmpty || existingIn.isNotEmpty) {
+        if (existingOut.length != 1 || existingIn.length != 1) {
+          throw StateError('An incomplete transfer with this reference already exists.');
+        }
+        final out = existingOut.single;
+        final incoming = existingIn.single;
+        final matches = out['basket_id'] == fromBasketId &&
+            incoming['basket_id'] == toBasketId &&
+            out['symbol'] == normalizedSymbol &&
+            incoming['symbol'] == normalizedSymbol &&
+            out['exchange'] == normalizedExchange &&
+            incoming['exchange'] == normalizedExchange &&
+            (out['quantity'] as num).toInt() == quantity &&
+            (incoming['quantity'] as num).toInt() == quantity &&
+            out['executed_at'] == incoming['executed_at'] &&
+            out['side'] == 'TRANSFER_OUT' &&
+            incoming['side'] == 'TRANSFER_IN';
+        if (!matches) {
+          throw StateError('This transfer reference is already used for different transfer details.');
+        }
+        return;
+      }
       await _requireBasket(txn, fromBasketId);
       await _requireBasket(txn, toBasketId);
       await _requireSecurity(txn, symbol, exchange);
@@ -1043,7 +1068,7 @@ class BasktIqLedger {
         'excluded_from_target': 0,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
       await txn.insert('ledger_transactions', {
-        'id': '$transferId-OUT',
+        'id': '$reference-OUT',
         'basket_id': fromBasketId,
         'symbol': key[0],
         'exchange': key[1],
@@ -1055,7 +1080,7 @@ class BasktIqLedger {
         'source': 'INTERNAL_TRANSFER',
       });
       await txn.insert('ledger_transactions', {
-        'id': '$transferId-IN',
+        'id': '$reference-IN',
         'basket_id': toBasketId,
         'symbol': key[0],
         'exchange': key[1],

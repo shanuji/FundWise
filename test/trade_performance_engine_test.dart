@@ -15,6 +15,18 @@ void main() {
     expect(result.xirrPercent, isNotNull);
   });
 
+  test('same-time fills follow padded broker row order for FIFO', () {
+    final result = TradePerformanceEngine.calculate(
+      transactions: [
+        {'id': 'HIST-A-00000002', 'side': 'SELL', 'basket_id': 'A', 'symbol': 'ABC', 'quantity': 1, 'price': 130.0, 'charges': 0.0, 'executed_at': '2026-01-01T10:00:00.000Z'},
+        {'id': 'HIST-A-00000001', 'side': 'BUY', 'basket_id': 'A', 'symbol': 'ABC', 'quantity': 1, 'price': 120.0, 'charges': 0.0, 'executed_at': '2026-01-01T10:00:00.000Z'},
+        {'id': 'HIST-A-00000000', 'side': 'BUY', 'basket_id': 'A', 'symbol': 'ABC', 'quantity': 1, 'price': 100.0, 'charges': 0.0, 'executed_at': '2026-01-01T10:00:00.000Z'},
+      ],
+      endingMarketValue: 0,
+    );
+    expect(result.realisedPnl, closeTo(30, 0.0001));
+  });
+
   test('internal transfer preserves FIFO lots and creates no realised P&L', () {
     final result = TradePerformanceEngine.calculate(
       transactions: [

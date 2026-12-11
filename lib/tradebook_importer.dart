@@ -374,6 +374,10 @@ class TradebookImport {
       var shortQuantity = 0.0;
       var shortValue = 0.0;
       var matchedShortPnl = 0.0;
+      // Keep FIFO lots for realised P&L, but maintain a separate weighted
+      // average for the visible remaining holding cost (the ledger's method).
+      var weightedOpenQuantity = 0.0;
+      var weightedAverageCost = 0.0;
       for (final trade in ordered) {
         if (trade.side == 'buy') {
           bought += trade.quantity;
@@ -388,7 +392,12 @@ class TradebookImport {
             remaining -= matched;
           }
           if (remaining > 0) {
-            lots.add(_Lot(remaining, trade.price + trade.charges / trade.quantity));
+            final buyCostPerShare = trade.price + trade.charges / trade.quantity;
+            final nextQuantity = weightedOpenQuantity + remaining;
+            weightedAverageCost = (weightedOpenQuantity * weightedAverageCost +
+                remaining * buyCostPerShare) / nextQuantity;
+            weightedOpenQuantity = nextQuantity;
+            lots.add(_Lot(remaining, buyCostPerShare));
           }
         } else {
           sold += trade.quantity;
@@ -402,6 +411,12 @@ class TradebookImport {
             remaining -= matched;
             if (lot.quantity <= 0) lots.removeAt(0);
           }
+          final soldFromLong = trade.quantity - remaining;
+          weightedOpenQuantity -= soldFromLong;
+          if (weightedOpenQuantity <= 0.0000001) {
+            weightedOpenQuantity = 0;
+            weightedAverageCost = 0;
+          }
           if (remaining > 0) {
             shortValue += remaining * (trade.price - trade.charges / trade.quantity);
             shortQuantity += remaining;
@@ -409,9 +424,11 @@ class TradebookImport {
         }
       }
       final openQuantity = lots.fold<double>(0, (sum, lot) => sum + lot.quantity);
-      final cost = lots.fold<double>(0, (sum, lot) => sum + lot.quantity * lot.price);
       final netQuantity = openQuantity - shortQuantity;
-      final averageCost = openQuantity > 0 ? cost / openQuantity : (shortQuantity > 0 ? shortValue / shortQuantity : 0.0);
+      final averageCost = openQuantity > 0
+          ? weightedAverageCost
+          : (shortQuantity > 0 ? shortValue / shortQuantity : 0.0);
+      final cost = openQuantity * averageCost;
       result.add(ImportedPosition(
         symbol: ordered.first.symbol,
         exchange: ordered.first.exchange,

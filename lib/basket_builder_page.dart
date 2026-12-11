@@ -186,12 +186,48 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       final fixedValue = _lines.where((line) => line.locked).fold<double>(0, (sum, line) => sum + line.quantity * line.price);
       final remainingValue = (budget - fixedValue).clamp(0.0, budget).toDouble();
       final baseWeight = flexible.fold<double>(0, (sum, line) => sum + line.weight);
-      for (final line in flexible) {
-        if (line.price > 0 && flexible.isNotEmpty) {
-          final share = baseWeight > 0 ? line.weight / baseWeight : 1 / flexible.length;
-          line.quantity = (remainingValue * share / line.price).floor();
+      final targets = flexible.map((line) => baseWeight > 0
+          ? remainingValue * line.weight / baseWeight
+          : (flexible.isEmpty ? 0.0 : remainingValue / flexible.length)).toList();
+      for (final line in flexible) { line.quantity = 0; }
+
+      // Spend the remaining budget one whole share at a time, choosing the
+      // purchase that most reduces squared allocation error. Locked quantities
+      // are never candidates, and cash remains a real allocation bucket.
+      var cash = remainingValue;
+      double error() {
+        var total = (cash / (budget > 0 ? budget : 1)) * (cash / (budget > 0 ? budget : 1));
+        for (var i = 0; i < flexible.length; i++) {
+          final allocated = flexible[i].quantity * flexible[i].price;
+          final delta = (allocated - targets[i]) / (budget > 0 ? budget : 1);
+          total += delta * delta;
         }
+        return total;
       }
+      var currentError = error();
+      for (var iteration = 0; iteration < 100000; iteration++) {
+        var bestIndex = -1;
+        var bestError = currentError;
+        for (var i = 0; i < flexible.length; i++) {
+          final line = flexible[i];
+          if (line.price <= 0 || line.price > cash + 0.000001) continue;
+          line.quantity++;
+          cash -= line.price;
+          final candidateError = error();
+          cash += line.price;
+          line.quantity--;
+          if (candidateError < bestError - 1e-12) {
+            bestIndex = i;
+            bestError = candidateError;
+          }
+        }
+        if (bestIndex < 0) break;
+        final line = flexible[bestIndex];
+        line.quantity++;
+        cash -= line.price;
+        currentError = bestError;
+      }
+
       final invested = _lines.fold<double>(0, (sum, line) => sum + line.quantity * line.price);
       if (invested > 0) {
         for (final line in _lines) line.weight = line.quantity * line.price / invested * 100;

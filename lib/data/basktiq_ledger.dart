@@ -511,6 +511,7 @@ class BasktIqLedger {
       final seenReferences = <String>{};
       final seenTransactionIds = <String>{};
       final replayedQuantities = <String, int>{};
+      final replayedAverageCosts = <String, double>{};
       for (final trade in trades) {
         final sourceId = (trade['source_trade_id'] as String).trim();
         final transactionId = (trade['transaction_id'] as String?)?.trim() ?? '';
@@ -538,10 +539,15 @@ class BasktIqLedger {
         }
         final key = '${exchange}::${symbol}';
         final current = replayedQuantities[key] ?? 0;
+        final currentAverage = replayedAverageCosts[key] ?? 0.0;
         if (side == 'SELL' && current < quantity) {
           throw StateError('Imported SELL of ${quantity} ${symbol} exceeds available imported quantity ${current}.');
         }
-        replayedQuantities[key] = side == 'BUY' ? current + quantity : current - quantity;
+        final nextQuantity = side == 'BUY' ? current + quantity : current - quantity;
+        replayedQuantities[key] = nextQuantity;
+        replayedAverageCosts[key] = side == 'BUY'
+            ? (current * currentAverage + quantity * price + charges) / nextQuantity
+            : (nextQuantity == 0 ? 0.0 : currentAverage);
       }
 
       // Do not trust a separately supplied position summary unless it agrees
@@ -563,6 +569,10 @@ class BasktIqLedger {
         }
         if (quantity != (replayedQuantities[key] ?? 0)) {
           throw StateError('Reconciled quantity for ${exchange}:${symbol} does not match the imported trade history.');
+        }
+        final expectedAverage = replayedAverageCosts[key] ?? 0.0;
+        if ((averageCost - expectedAverage).abs() > 0.01) {
+          throw StateError('Reconciled average cost for ${exchange}:${symbol} does not match the imported trade history.');
         }
       }
       for (final entry in replayedQuantities.entries) {

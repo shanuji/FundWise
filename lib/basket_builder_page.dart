@@ -732,6 +732,10 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       return;
     }
     final missingPrices = _lines.where((line) => !line.price.isFinite || line.price <= 0).map((line) => line.name).toList();
+    if (!_editByWeights && _lines.any((line) => line.quantity <= 0)) {
+      setState(() { _error = 'Quantity mode leaves one or more stocks with zero shares. Remove those constituents or increase the investment amount before calculating.'; _allocation = null; });
+      return;
+    }
     if (missingPrices.isNotEmpty) {
       setState(() { _error = 'Enter a valid current share price for: ${missingPrices.join(', ')}. Tap Refresh prices or enter prices manually.'; _allocation = null; });
       return;
@@ -796,6 +800,10 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   }
 
   Future<void> _saveBasket() async {
+    if (!_editByWeights && _lines.any((line) => line.quantity <= 0)) {
+      setState(() => _error = 'Quantity mode has a constituent with zero shares. Remove it or switch to weight mode before saving.');
+      return;
+    }
     if (_lines.isEmpty || (_weightTotal - 100).abs() > 0.05) {
       setState(() => _error = 'Add constituents whose target weights total 100% before saving.');
       return;

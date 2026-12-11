@@ -15,7 +15,7 @@ BasktIQ is an Android-first, local-first smallcase-style equity basket builder a
 - Theoretical minimum investment estimate to acquire at least one share of each constituent at the entered prices.
 - Full and buy-only rebalance previews, including visible liquidation rows for holdings removed from the target.
 - Indicative quote refresh through unofficial Yahoo Finance NSE (.NS) and BSE (.BO) endpoints. Quotes are keyed by exchange plus symbol so same-named NSE/BSE listings are never mixed. This is not an exchange-licensed or guaranteed real-time feed.
-- CSV and XLSX tradebook parsing with multi-worksheet header detection, timestamp/currency header aliases, duplicate broker trade-reference detection (scoped by exchange, symbol and trade date), stable same-time fill ordering, FIFO position reconstruction and row-level diagnostics.
+- CSV and XLSX tradebook parsing with multi-worksheet header detection, timestamp/currency header aliases, duplicate broker trade-reference detection (scoped by exchange, symbol and trade date), stable same-time fill ordering, FIFO position reconstruction and row-level diagnostics. Known derivatives segments (NFO/BFO/CDS/MCX etc.) are flagged rather than imported as equity holdings.
 - Tradebook import preview that blocks commit when candidate rows are skipped; confirmed imports atomically replace the selected basket's holdings and trade history, so an interrupted or invalid import cannot leave a half-rebuilt ledger.
 - Per-trade charges where available; otherwise a user-entered contract-note total is allocated across fills by turnover (an estimate per fill).
 - Local SQLite ledger for trades, wallet movements, basket holdings and target history.

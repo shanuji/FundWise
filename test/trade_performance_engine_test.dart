@@ -58,6 +58,33 @@ void main() {
   });
 
 
+  test('internal basket transfers do not change portfolio XIRR', () {
+    final valuationDate = DateTime.utc(2026, 2, 1);
+    final withoutTransfer = TradePerformanceEngine.calculate(
+      transactions: [
+        {'id': 'buy', 'side': 'BUY', 'basket_id': 'A', 'symbol': 'ABC', 'quantity': 10, 'price': 100.0, 'charges': 0.0, 'executed_at': '2026-01-01T10:00:00.000Z'},
+        {'id': 'sell', 'side': 'SELL', 'basket_id': 'A', 'symbol': 'ABC', 'quantity': 2, 'price': 130.0, 'charges': 0.0, 'executed_at': '2026-01-04T10:00:00.000Z'},
+      ],
+      endingMarketValue: 960,
+      valuationDate: valuationDate,
+    );
+    final withTransfer = TradePerformanceEngine.calculate(
+      transactions: [
+        {'id': 'buy', 'side': 'BUY', 'basket_id': 'A', 'symbol': 'ABC', 'quantity': 10, 'price': 100.0, 'charges': 0.0, 'executed_at': '2026-01-01T10:00:00.000Z'},
+        {'id': 'MOVE-1-OUT', 'side': 'TRANSFER_OUT', 'basket_id': 'A', 'symbol': 'ABC', 'quantity': 6, 'price': 100.0, 'charges': 0.0, 'executed_at': '2026-01-03T10:00:00.000Z'},
+        {'id': 'MOVE-1-IN', 'side': 'TRANSFER_IN', 'basket_id': 'B', 'symbol': 'ABC', 'quantity': 6, 'price': 100.0, 'charges': 0.0, 'executed_at': '2026-01-03T10:00:00.000Z'},
+        {'id': 'sell', 'side': 'SELL', 'basket_id': 'B', 'symbol': 'ABC', 'quantity': 2, 'price': 130.0, 'charges': 0.0, 'executed_at': '2026-01-04T10:00:00.000Z'},
+      ],
+      endingMarketValue: 960,
+      valuationDate: valuationDate,
+    );
+
+    expect(withTransfer.realisedPnl, closeTo(withoutTransfer.realisedPnl, 0.0001));
+    expect(withTransfer.xirrPercent, isNotNull);
+    expect(withoutTransfer.xirrPercent, isNotNull);
+    expect(withTransfer.xirrPercent, closeTo(withoutTransfer.xirrPercent!, 0.0001));
+  });
+
   test('withholds XIRR when ending market value is unavailable', () {
     final result = TradePerformanceEngine.calculate(
       transactions: [

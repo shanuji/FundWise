@@ -141,6 +141,15 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   double get _weightTotal =>
       _lines.fold<double>(0, (sum, line) => sum + line.weight);
 
+  double _displayWeight(int index) {
+    if (_lines.isEmpty || index < 0 || index >= _lines.length) return 0;
+    if (index != _lines.length - 1) return double.parse(_lines[index].weight.toStringAsFixed(2));
+    final displayedOthers = _lines
+        .take(_lines.length - 1)
+        .fold<double>(0, (sum, line) => sum + double.parse(line.weight.toStringAsFixed(2)));
+    return double.parse((100 - displayedOthers).toStringAsFixed(2));
+  }
+
   void _normalizeWeights() {
     final total = _weightTotal;
     if (!total.isFinite || total <= 0) return;
@@ -213,7 +222,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     final name = TextEditingController(text: old?.name ?? '');
     final nameFocus = FocusNode();
     final weight = TextEditingController(
-        text: old == null ? '' : old.weight.toStringAsFixed(2));
+        text: old == null ? '' : _displayWeight(index!).toStringAsFixed(2));
     final price = TextEditingController(
         text: old == null || old.price == 0 ? '' : old.price.toString());
     final budget = double.tryParse(_budgetController.text.trim()) ?? 0;
@@ -1073,7 +1082,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                     return ListTile(
                       title: Text(line.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, color: _navy, fontSize: 14)),
                       subtitle: Text(line.price > 0 ? '${line.exchange} · ${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  ${_draftQuantity(line)} shares  •  ₹${line.price.toStringAsFixed(2)}${line.locked ? '  •  ${_editByWeights ? 'Weight locked' : 'Quantity locked'}' : ''}' : '${line.exchange} · ${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  Price needed${line.locked ? '  •  Locked' : ''}', style: TextStyle(color: line.price > 0 && line.symbol.isNotEmpty ? const Color(0xFF58738B) : _red, fontSize: 12)),
-                      leading: CircleAvatar(radius: 23, backgroundColor: const Color(0xFFDDF1FB), child: Text('${line.weight.toStringAsFixed(2)}%', style: const TextStyle(fontSize: 11, color: _blue, fontWeight: FontWeight.bold))),
+                      leading: CircleAvatar(radius: 23, backgroundColor: const Color(0xFFDDF1FB), child: Text('${_displayWeight(index).toStringAsFixed(2)}%', style: const TextStyle(fontSize: 11, color: _blue, fontWeight: FontWeight.bold))),
                       dense: true,
                       minVerticalPadding: 8,
                       trailing: PopupMenuButton<String>(

@@ -327,7 +327,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
             ? 'ZERODHA-$basketId-${trade.tradeDate.toIso8601String().split('T').first}-$exchange-$symbol-${trade.tradeId.trim()}'
             : 'ZERODHA-$basketId-$exchange-$symbol-${trade.tradeDate.toIso8601String()}-${trade.executionTime?.microsecondsSinceEpoch ?? i}';
         ledgerTrades.add({
-          'transaction_id': 'HIST-$basketId-$i',
+          'transaction_id': 'HIST-$basketId-${i.toString().padLeft(8, '0')}',
           'source_trade_id': ref,
           'symbol': symbol,
           'exchange': exchange,

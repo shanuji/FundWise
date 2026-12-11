@@ -209,7 +209,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     final name = TextEditingController(text: old?.name ?? '');
     final nameFocus = FocusNode();
     final weight = TextEditingController(
-        text: old == null ? '' : old.weight.toString());
+        text: old == null ? '' : old.weight.toStringAsFixed(2));
     final price = TextEditingController(
         text: old == null || old.price == 0 ? '' : old.price.toString());
     final budget = double.tryParse(_budgetController.text.trim()) ?? 0;
@@ -243,7 +243,12 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       final w = double.tryParse(weight.text);
       if (p == null || p <= 0 || w == null || budget <= 0) return;
       syncingFields = true;
-      quantity.text = (budget * w / 100 / p).round().toString();
+      if (_editByWeights) {
+        quantity.text = (budget * w / 100 / p).round().toString();
+      } else {
+        final q = int.tryParse(quantity.text) ?? 0;
+        weight.text = (q * p / budget * 100).toStringAsFixed(2);
+      }
       syncingFields = false;
     }
     final form = GlobalKey<FormState>();
@@ -314,6 +319,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                   onChanged: weightChanged,
                   validator: (v) {
                     final n = double.tryParse(v ?? '');
+                    if (!_editByWeights) return null;
                     return n == null || !n.isFinite || n <= 0 || n > 100
                         ? 'Enter a percentage above 0'
                         : null;
@@ -327,7 +333,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                   onChanged: quantityChanged,
                   validator: (v) {
                     final n = int.tryParse(v ?? '');
-                    return n == null || n < 0 ? 'Enter a valid whole-share quantity' : null;
+                    return n == null || n < 0 || (!_editByWeights && n == 0) ? 'Enter a valid whole-share quantity' : null;
                   },
                 ),
                 TextFormField(
@@ -824,8 +830,10 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
         ..addAll(basket.lines.map((line) => _DraftLine(
           symbol: line.symbol,
           name: line.name,
+          exchange: line.exchange,
           weight: line.weight,
           price: line.price,
+          quantity: line.quantity,
         )));
       _allocation = null;
       _error = null;
@@ -860,11 +868,11 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       try {
         minimumForAllStocks = _optimizer.theoreticalMinimum(
           constituents: _lines.map((line) => BasketConstituent(
-            symbol: line.symbol,
+            symbol: '${line.exchange.toUpperCase()}::${line.symbol}',
             name: line.name,
             targetWeight: line.weight,
           )).toList(),
-          prices: {for (final line in _lines) line.symbol.toUpperCase(): line.price},
+          prices: {for (final line in _lines) '${line.exchange.toUpperCase()}::${line.symbol.toUpperCase()}': line.price},
         );
       } catch (_) {
         minimumForAllStocks = null;

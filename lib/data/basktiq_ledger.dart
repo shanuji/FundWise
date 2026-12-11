@@ -1039,8 +1039,8 @@ class BasktIqLedger {
       }
       await _requireBasket(txn, fromBasketId);
       await _requireBasket(txn, toBasketId);
-      await _requireSecurity(txn, symbol, exchange);
-      final key = [symbol.toUpperCase(), exchange.toUpperCase()];
+      await _requireSecurity(txn, normalizedSymbol, normalizedExchange);
+      final key = [normalizedSymbol, normalizedExchange];
       final from = await _allocation(txn, fromBasketId, key);
       final to = await _allocation(txn, toBasketId, key);
       if (from.quantity < quantity) {

@@ -252,6 +252,114 @@ class BasktIqLedger {
     });
   }
 
+  /// Creates a basket, its target version and complete trade history atomically.
+  /// A bad trade cannot leave an empty or partially imported basket.
+  Future<int> createBasketWithTargetsAndTrades({
+    required String id,
+    required String name,
+    required List<Map<String, Object?>> targets,
+    required DateTime effectiveAt,
+    required List<Map<String, Object?>> trades,
+  }) async {
+    if (name.trim().isEmpty || targets.isEmpty) {
+      throw ArgumentError('Basket name and at least one target are required.');
+    }
+    final total = targets.fold<double>(0,
+        (sum, row) => sum + (row['target_weight'] as num).toDouble());
+    if ((total - 100).abs() > 0.05 ||
+        targets.any((row) => (row['target_weight'] as num).toDouble() <= 0)) {
+      throw ArgumentError('Target weights must total 100%.');
+    }
+    final seenReferences = <String>{};
+    final seenTransactionIds = <String>{};
+    final running = <String, int>{};
+    for (final trade in trades) {
+      final symbol = (trade['symbol'] as String).trim().toUpperCase();
+      final exchange = ((trade['exchange'] as String?) ?? 'NSE').trim().toUpperCase();
+      final side = (trade['side'] as String).trim().toUpperCase();
+      final quantity = (trade['quantity'] as num).toInt();
+      final price = (trade['price'] as num).toDouble();
+      final charges = ((trade['charges'] as num?) ?? 0).toDouble();
+      final sourceId = (trade['source_trade_id'] as String).trim();
+      final transactionId = (trade['transaction_id'] as String).trim();
+      if (symbol.isEmpty || exchange.isEmpty || sourceId.isEmpty || transactionId.isEmpty ||
+          !seenReferences.add(sourceId) || !seenTransactionIds.add(transactionId)) {
+        throw ArgumentError('Tradebook contains a missing or duplicate trade reference.');
+      }
+      if (side != 'BUY' && side != 'SELL') throw ArgumentError('Unsupported trade side for ' + symbol + '.');
+      _validateTrade(quantity, price, charges);
+      final key = exchange + '::' + symbol;
+      final current = running[key] ?? 0;
+      if (side == 'SELL' && current < quantity) {
+        throw StateError('Tradebook sells ' + quantity.toString() + ' ' + symbol + ' before enough buys are present. Upload the complete long-position history.');
+      }
+      running[key] = side == 'BUY' ? current + quantity : current - quantity;
+    }
+
+    final db = await database;
+    return db.transaction((txn) async {
+      await txn.insert('baskets', {
+        'id': id, 'name': name.trim(), 'target_status': 'active',
+        'created_at': DateTime.now().toUtc().toIso8601String(),
+      });
+      final timestamp = effectiveAt.toUtc().toIso8601String();
+      for (final row in targets) {
+        final symbol = (row['symbol'] as String).trim().toUpperCase();
+        final exchange = ((row['exchange'] as String?) ?? 'NSE').trim().toUpperCase();
+        final companyName = (row['company_name'] as String?) ?? symbol;
+        await txn.insert('securities', {
+          'symbol': symbol, 'exchange': exchange,
+          'isin': row['isin'], 'company_name': companyName.trim(),
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        await txn.update('securities', {
+          'company_name': companyName.trim(),
+          if (row['isin'] != null) 'isin': row['isin'],
+        }, where: 'symbol = ? AND exchange = ?', whereArgs: [symbol, exchange]);
+        await txn.insert('basket_targets', {
+          'basket_id': id, 'target_version': 1, 'symbol': symbol,
+          'exchange': exchange, 'target_weight': row['target_weight'],
+          'effective_at': timestamp,
+        });
+      }
+      for (final trade in trades) {
+        final symbol = (trade['symbol'] as String).trim().toUpperCase();
+        final exchange = ((trade['exchange'] as String?) ?? 'NSE').trim().toUpperCase();
+        final side = (trade['side'] as String).trim().toUpperCase();
+        final quantity = (trade['quantity'] as num).toInt();
+        final price = (trade['price'] as num).toDouble();
+        final charges = ((trade['charges'] as num?) ?? 0).toDouble();
+        await txn.insert('securities', {
+          'symbol': symbol, 'exchange': exchange,
+          'company_name': trade['company_name'] ?? symbol, 'isin': trade['isin'],
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        final allocation = await _allocation(txn, id, [symbol, exchange]);
+        if (side == 'SELL' && allocation.quantity < quantity) {
+          throw StateError('SELL of ' + quantity.toString() + ' ' + symbol +
+              ' exceeds imported quantity ' + allocation.quantity.toString() + '.');
+        }
+        final nextQuantity = side == 'BUY'
+            ? allocation.quantity + quantity
+            : allocation.quantity - quantity;
+        final nextAverage = side == 'BUY'
+            ? (allocation.quantity * allocation.averageCost + quantity * price + charges) / nextQuantity
+            : allocation.averageCost;
+        await txn.insert('basket_holdings', {
+          'basket_id': id, 'symbol': symbol, 'exchange': exchange,
+          'quantity': nextQuantity, 'average_cost': nextQuantity == 0 ? 0.0 : nextAverage,
+          'excluded_from_target': 0,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        await txn.insert('ledger_transactions', {
+          'id': trade['transaction_id'], 'source_trade_id': trade['source_trade_id'],
+          'basket_id': id, 'symbol': symbol, 'exchange': exchange,
+          'side': side, 'quantity': quantity, 'price': price, 'charges': charges,
+          'executed_at': (trade['executed_at'] as DateTime).toUtc().toIso8601String(),
+          'source': 'TRADEBOOK_IMPORT',
+        });
+      }
+      return 1;
+    });
+  }
+
   /// Saves a complete target version for a basket. Existing versions remain
   /// immutable so past rebalance decisions can be reconstructed.
   Future<int> saveBasketTargets({

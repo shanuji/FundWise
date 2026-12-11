@@ -1028,6 +1028,10 @@ class BasktIqLedger {
           : ((to.quantity * to.averageCost) + quantity * combinedCost) / newToQty;
       await txn.update('basket_holdings', {
         'quantity': from.quantity - quantity,
+        // A fully transferred holding must not retain a stale cost basis.
+        // It is harmless to the weighted-average formula at quantity zero,
+        // but clearing it keeps the stored position internally consistent.
+        if (from.quantity == quantity) 'average_cost': 0.0,
       }, where: 'basket_id = ? AND symbol = ? AND exchange = ?',
           whereArgs: [fromBasketId, key[0], key[1]]);
       await txn.insert('basket_holdings', {

@@ -514,7 +514,11 @@ class BasktIqLedger {
         final symbol = (trade['symbol'] as String).trim().toUpperCase();
         final exchange = ((trade['exchange'] as String?) ?? 'NSE').trim().toUpperCase();
         final side = (trade['side'] as String).trim().toUpperCase();
-        final quantity = (trade['quantity'] as num).toInt();
+        final rawQuantity = trade['quantity'] as num;
+        if (!rawQuantity.isFinite || rawQuantity.toDouble() != rawQuantity.toInt().toDouble()) {
+          throw ArgumentError('Equity trade quantities must be finite whole shares.');
+        }
+        final quantity = rawQuantity.toInt();
         final price = (trade['price'] as num).toDouble();
         final charges = ((trade['charges'] as num?) ?? 0).toDouble();
         if (sourceId.isEmpty || !seenReferences.add(sourceId)) {

@@ -499,7 +499,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     try {
       final picked = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['xlsx'],
+        allowedExtensions: ['xlsx', 'csv'],
         withData: true,
       );
       if (picked == null) {
@@ -507,8 +507,67 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
         return;
       }
       final bytes = picked.files.single.bytes;
-      if (bytes == null) throw const FormatException('Could not read the selected Excel file.');
-      final imported = TradebookImport.parseXlsx(bytes);
+      if (bytes == null) throw const FormatException('Could not read the selected tradebook file.');
+      final extension = picked.files.single.extension?.toLowerCase();
+      var imported = extension == 'csv'
+          ? TradebookImport.parseCsv(bytes)
+          : TradebookImport.parseXlsx(bytes);
+      if (imported.skippedRows > 0) {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text('Tradebook needs attention (${imported.skippedRows} rows)'),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: SelectableText(imported.skippedRowDetails.join('\\n')),
+              ),
+            ),
+            actions: [
+              FilledButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close and fix file')),
+            ],
+          ),
+        );
+        if (mounted) setState(() => _busy = false);
+        return;
+      }
+      if (imported.trades.any((trade) => trade.quantity != trade.quantity.roundToDouble())) {
+        throw const FormatException('Fractional share quantities are not supported in equity baskets.');
+      }
+      if (!imported.hasPerTradeCharges) {
+        final chargesController = TextEditingController();
+        final totalCharges = await showDialog<double>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Add contract-note charges'),
+            content: TextField(
+              controller: chargesController,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Total brokerage + taxes (₹)',
+                helperText: 'The total is allocated across fills by turnover; per-fill allocation is an estimate.',
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+              FilledButton(
+                onPressed: () {
+                  final value = double.tryParse(chargesController.text.trim());
+                  if (value != null && value.isFinite && value >= 0) Navigator.pop(dialogContext, value);
+                },
+                child: const Text('Apply charges'),
+              ),
+            ],
+          ),
+        );
+        chargesController.dispose();
+        if (totalCharges == null) {
+          if (mounted) setState(() => _busy = false);
+          return;
+        }
+        imported = imported.withTotalCharges(totalCharges);
+      }
       final open = imported.positions.where((position) => position.netQuantity > 0).toList();
       if (open.isEmpty) throw const FormatException('No open long holdings were found in this tradebook.');
       final weight = 100.0 / open.length;
@@ -528,7 +587,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
           ..addAll(lines);
         _allocation = null;
         _busy = false;
-        _notice = 'Imported ${imported.trades.length} trades across ${imported.positions.length} symbols. Added ${open.length} open holdings to the editable basket. ${imported.skippedRows} candidate rows skipped. Initial weights are equal placeholders; edit them to your target allocation. Fetching latest available quotes…';
+        _notice = 'Imported ${imported.trades.length} trades across ${imported.positions.length} symbols. Added ${open.length} open holdings to the editable basket. Initial weights are equal placeholders; edit them to your target allocation. Charges included: ₹${imported.trades.fold<double>(0, (sum, trade) => sum + trade.charges).toStringAsFixed(2)}. Fetching latest available quotes…';
       });
       await _refreshPrices();
     } catch (e) {

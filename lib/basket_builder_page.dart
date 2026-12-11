@@ -467,7 +467,11 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   }
 
   Future<void> _refreshPrices() async {
-    final symbols = _lines.map((line) => line.symbol).where((s) => s.trim().isNotEmpty).toSet().toList();
+    final symbols = _lines
+        .where((line) => line.symbol.trim().isNotEmpty)
+        .map((line) => '${line.exchange.toUpperCase()}::${line.symbol.trim().toUpperCase()}')
+        .toSet()
+        .toList();
     if (symbols.isEmpty) {
       setState(() => _error = 'Add or import stocks with NSE/BSE tickers before refreshing prices.');
       return;

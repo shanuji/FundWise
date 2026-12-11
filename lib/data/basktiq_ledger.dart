@@ -509,8 +509,11 @@ class BasktIqLedger {
     return db.transaction((txn) async {
       await _requireBasket(txn, basketId);
       final seenReferences = <String>{};
+      final seenTransactionIds = <String>{};
+      final replayedQuantities = <String, int>{};
       for (final trade in trades) {
         final sourceId = (trade['source_trade_id'] as String).trim();
+        final transactionId = (trade['transaction_id'] as String?)?.trim() ?? '';
         final symbol = (trade['symbol'] as String).trim().toUpperCase();
         final exchange = ((trade['exchange'] as String?) ?? 'NSE').trim().toUpperCase();
         final side = (trade['side'] as String).trim().toUpperCase();
@@ -524,10 +527,50 @@ class BasktIqLedger {
         if (sourceId.isEmpty || !seenReferences.add(sourceId)) {
           throw StateError('Tradebook contains a duplicate or empty trade reference: ${sourceId}');
         }
+        if (transactionId.isEmpty || !seenTransactionIds.add(transactionId)) {
+          throw StateError('Tradebook contains a duplicate or empty transaction ID: ${transactionId}');
+        }
         if (side != 'BUY' && side != 'SELL') throw ArgumentError('Unsupported trade side for ${symbol}.');
         _validateTrade(quantity, price, charges);
         if (symbol.isEmpty || exchange.isEmpty) throw ArgumentError('Trade symbol and exchange are required.');
+        if (trade['executed_at'] is! DateTime) {
+          throw ArgumentError('Trade execution date is missing or invalid for ${symbol}.');
+        }
+        final key = '${exchange}::${symbol}';
+        final current = replayedQuantities[key] ?? 0;
+        if (side == 'SELL' && current < quantity) {
+          throw StateError('Imported SELL of ${quantity} ${symbol} exceeds available imported quantity ${current}.');
+        }
+        replayedQuantities[key] = side == 'BUY' ? current + quantity : current - quantity;
       }
+
+      // Do not trust a separately supplied position summary unless it agrees
+      // with the net quantities replayed from every fill in this transaction.
+      final seenPositionKeys = <String>{};
+      for (final row in positions) {
+        final symbol = (row['symbol'] as String).trim().toUpperCase();
+        final exchange = ((row['exchange'] as String?) ?? 'NSE').trim().toUpperCase();
+        final rawQuantity = row['quantity'] as num;
+        final averageCost = (row['average_cost'] as num).toDouble();
+        if (!rawQuantity.isFinite || rawQuantity.toDouble() != rawQuantity.toInt().toDouble()) {
+          throw ArgumentError('Reconciled position quantities must be finite whole shares.');
+        }
+        final quantity = rawQuantity.toInt();
+        final key = '${exchange}::${symbol}';
+        if (symbol.isEmpty || exchange.isEmpty || quantity < 0 ||
+            !averageCost.isFinite || averageCost < 0 || !seenPositionKeys.add(key)) {
+          throw ArgumentError('Invalid or duplicate reconciled position for ${symbol}.');
+        }
+        if (quantity != (replayedQuantities[key] ?? 0)) {
+          throw StateError('Reconciled quantity for ${exchange}:${symbol} does not match the imported trade history.');
+        }
+      }
+      for (final entry in replayedQuantities.entries) {
+        if (entry.value > 0 && !seenPositionKeys.contains(entry.key)) {
+          throw StateError('Open position ${entry.key} is missing from the reconciled position summary.');
+        }
+      }
+
       await txn.delete('ledger_transactions', where: 'basket_id = ?', whereArgs: [basketId]);
       await txn.delete('basket_holdings', where: 'basket_id = ?', whereArgs: [basketId]);
       for (final trade in trades) {

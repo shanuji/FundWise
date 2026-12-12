@@ -6,7 +6,7 @@ void main() {
   const engine = RebalanceEngine();
   const targets = [
     BasketConstituent(symbol: 'AAA', name: 'Alpha', targetWeight: 50),
-    BasketConstituent(symbol: 'BBB', name: 'Beta', targetWeight: 49.5),
+    BasketConstituent(symbol: 'BBB', name: 'Beta', targetWeight: 50),
   ];
   const prices = {'AAA': 100.0, 'BBB': 100.0};
 

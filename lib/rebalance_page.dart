@@ -392,6 +392,40 @@ class _RebalancePageState extends State<RebalancePage> {
     }
   }
 
+  Future<void> _cancelPlan(Map<String, Object?> plan) async {
+    final planId = plan['id'] as String;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Cancel remaining trades?'),
+        content: const Text(
+          'This stops further fills against this proposal. Any fills already recorded remain in your holdings, transaction history and cash ledger; they will not be reversed.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Keep plan')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Cancel remaining')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    setState(() { _loading = true; _error = null; });
+    try {
+      await _ledger.cancelRebalancePlan(planId);
+      await _loadBasket(_basketId!);
+      if (mounted) setState(() {
+        _loading = false;
+        _note = 'Remaining trades cancelled. Previously recorded fills were retained.';
+      });
+    } catch (e) {
+      if (mounted) setState(() {
+        _loading = false;
+        _error = 'Could not cancel proposal: $e';
+      });
+    }
+  }
+
   Future<Map<String, Object?>> _planSnapshot(String planId) async {
     final results = await Future.wait([
       _ledger.rebalancePlanLines(planId),
@@ -677,6 +711,15 @@ class _RebalancePageState extends State<RebalancePage> {
                       ]),
                       Text('${saved['mode']} · Created ${saved['created_at']}',
                         style: const TextStyle(fontSize: 10, color: Color(0xFF58738B))),
+                      if (status == 'PROPOSED' || status == 'APPROVED' || status == 'PARTIAL')
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            onPressed: _loading ? null : () => _cancelPlan(saved),
+                            icon: const Icon(Icons.cancel_outlined, color: _red, size: 18),
+                            label: const Text('Cancel remaining trades'),
+                          ),
+                        ),
                       if (snapshot.connectionState == ConnectionState.waiting)
                         const LinearProgressIndicator()
                       else

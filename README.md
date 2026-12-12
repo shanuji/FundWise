@@ -52,3 +52,6 @@ flutter build apk --release
 ## Downloading a CI build
 
 GitHub Actions builds the release APK on the `basktiq-product-build` branch. Open the successful workflow run, download the `BasktIQ-Release-APK` artifact ZIP, extract it, and install `app-release.apk`.
+
+
+Rebalance execution is manual and broker-confirmed: BasktIQ does not place orders. Fill records support partial executions, charges, idempotent broker references, and completion only after every proposed buy and sell quantity is filled. Proposal creation alone never changes holdings or cash.

@@ -856,6 +856,11 @@ class BasktIqLedger {
     String? planId,
   }) async {
     _validateTrade(quantity, price, charges);
+    final normalizedSymbol = symbol.trim().toUpperCase();
+    final normalizedExchange = exchange.trim().toUpperCase();
+    if (normalizedSymbol.isEmpty || normalizedExchange.isEmpty) {
+      throw ArgumentError('A valid symbol and exchange are required.');
+    }
     final db = await database;
     await db.transaction((txn) async {
       final duplicate = await txn.query(
@@ -865,10 +870,10 @@ class BasktIqLedger {
       );
       if (duplicate.isNotEmpty) return;
       await _requireBasket(txn, basketId);
-      await _requireSecurity(txn, symbol, exchange);
+      await _requireSecurity(txn, normalizedSymbol, normalizedExchange);
       final executedCost = quantity * price + charges;
       await _assertCashAvailable(txn, executedCost, planId: planId);
-      final key = [symbol.toUpperCase(), exchange.toUpperCase()];
+      final key = [normalizedSymbol, normalizedExchange];
       final allocation = await _allocation(txn, basketId, key);
       final nextQty = allocation.quantity + quantity;
       // Include buy-side charges in the weighted-average cost basis.

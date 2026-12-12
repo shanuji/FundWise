@@ -26,15 +26,14 @@ Default product decisions: independent holdings and cost basis per basket, one s
 - The SQLite ledger and basket-specific tradebook reconstruction are implemented, but the ledger is not yet wired through every legacy screen.
 - OCR extraction is a candidate parser; every row requires review and real screenshots need device QA.
 - Zerodha contract-note PDF parsing, broker-side actual-fill reconciliation and an import exception resolution workflow remain incomplete. CSV/XLSX tradebook import is available; incomplete candidate rows block import and show diagnostics.
-- Rebalance output is currently an allocation calculation, not a full holdings-aware buy/sell execution workflow.
+- Rebalance now calculates holdings-aware full and buy-only proposals, includes liquidations for holdings removed from the target, and keeps NSE/BSE positions separate even when the ticker is identical. The proposal remains advisory: there is no broker order placement or durable per-plan fill workflow yet.
 - Quote adapter uses an unofficial public source in the current UI; it must not be represented as guaranteed live or exchange-authorised. Provider terms, coverage, timestamps and rate limits require verification.
 - Backup/restore is implemented as a local JSON envelope but is not encrypted. Data-preserving migration tests, corporate actions, actual-fill reconciliation, quote-provider verification and release-device QA remain required.
 
 ## Next implementation milestones
-1. Durable local database and data-preserving migrations.
-2. Multiple basket target versions and OCR review workflow.
-3. Independent basket holdings ledger, shared cash and atomic trade posting.
-4. Holdings-aware full rebalance, buy-only and manual proposals.
-5. Zerodha tradebook/contract-note preview, duplicate detection and reconciliation.
-6. Quote provider verification, timestamp/status UI and safe stale-price handling.
-7. Backup/restore, performance analytics, corporate actions and device QA.
+1. Persist rebalance proposals with their target snapshot, exchange-qualified lines and reference prices.
+2. Add manual broker-confirmed fill entry, including partial fills, per-fill charges, idempotent references and safe plan completion/cancellation. Never post holdings from a proposal alone.
+3. Add migration and restore regression coverage for the growing local schema.
+4. Improve quote timestamp/staleness presentation and verify provider coverage/terms.
+5. Add Zerodha contract-note PDF parsing and a guided exception-resolution workflow.
+6. Add corporate actions, encrypted backup and release-device QA.

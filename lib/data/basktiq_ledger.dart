@@ -1136,7 +1136,7 @@ class BasktIqLedger {
       if (plans.isEmpty) throw StateError('Unknown rebalance proposal: $planId');
       final plan = plans.single;
       if (!['PROPOSED', 'APPROVED', 'PARTIAL'].contains(plan['status'])) {
-        throw StateError('This proposal is no longer accepting fills (\${plan['status']}).');
+        throw StateError('This proposal is no longer accepting fills (${plan['status']}).');
       }
       final lines = await txn.query('rebalance_plan_lines',
           where: 'plan_id = ? AND symbol = ? AND exchange = ?',
@@ -1152,7 +1152,7 @@ class BasktIqLedger {
       );
       final alreadyFilled = (priorRows.first['filled'] as num).toInt();
       if (alreadyFilled + quantity > allowed) {
-        throw StateError('Fill exceeds remaining proposed \${normalizedSide.toLowerCase()} quantity (\${allowed - alreadyFilled} shares remain).');
+        throw StateError('Fill exceeds remaining proposed ${normalizedSide.toLowerCase()} quantity (${allowed - alreadyFilled} shares remain).');
       }
       final basketId = plan['basket_id'] as String;
       await _requireBasket(txn, basketId);
@@ -1160,7 +1160,7 @@ class BasktIqLedger {
       final key = [normalizedSymbol, normalizedExchange];
       final allocation = await _allocation(txn, basketId, key);
       if (normalizedSide == 'SELL' && allocation.quantity < quantity) {
-        throw StateError('Basket has only \${allocation.quantity} shares available to sell.');
+        throw StateError('Basket has only ${allocation.quantity} shares available to sell.');
       }
       final nextQuantity = normalizedSide == 'BUY'
           ? allocation.quantity + quantity : allocation.quantity - quantity;
@@ -1189,7 +1189,7 @@ class BasktIqLedger {
       final cashAmount = normalizedSide == 'BUY'
           ? -(quantity * price + charges) : quantity * price - charges;
       await txn.insert('wallet_entries', {
-        'id': 'CASH-\${transactionId.trim()}',
+        'id': 'CASH-${transactionId.trim()}',
         'source_trade_id': reference, 'entry_type': normalizedSide,
         'amount': cashAmount, 'effective_at': timestamp,
         'note': 'Broker-confirmed rebalance fill $planId',

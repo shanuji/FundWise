@@ -13,7 +13,7 @@ BasktIQ is an Android-first, local-first smallcase-style equity basket builder a
 - Screenshot OCR for constituent names and weights; extracted values remain editable and require user review.
 - NSE symbol suggestions and whole-share allocation for a user-entered investment amount.
 - Theoretical minimum investment estimate to acquire at least one share of each constituent at the entered prices.
-- Full and buy-only rebalance previews, including visible liquidation rows for holdings removed from the target.
+- Full and buy-only rebalance previews, including visible liquidation rows for holdings removed from the target. Rebalance proposals can now be saved locally with an immutable snapshot of exchange-qualified lines, reference prices, quantities and projected values; saving a proposal does not change holdings or wallet cash.
 - Indicative quote refresh through unofficial Yahoo Finance NSE (.NS) and BSE (.BO) endpoints. Quotes are keyed by exchange plus symbol so same-named NSE/BSE listings are never mixed. The Rebalance screen now requests exchange-specific quotes and calculates NSE/BSE holdings independently, including when the same symbol exists on both exchanges. This is not an exchange-licensed or guaranteed real-time feed; verify every quote in the broker app before trading.
 - CSV and XLSX tradebook parsing in basket creation and portfolio reconciliation (NSE/BSE), with multi-worksheet header detection, timestamp/currency header aliases, duplicate broker trade-reference detection (scoped by exchange, symbol and trade date), stable same-time fill ordering, FIFO position reconstruction and row-level diagnostics. Known derivatives segments (NFO/BFO/CDS/MCX etc.) are flagged rather than imported as equity holdings; imports with skipped rows are blocked for review.
 - Basket Builder accepts NSE and BSE tradebooks and keeps the exchange attached to each constituent, quote and ledger entry. Same-symbol listings on different exchanges remain separate. New basket creation, target creation and imported trade history are committed in one SQLite transaction. A failed import cannot leave a partially created basket. Missing per-trade charges trigger an aggregate charge prompt, allocated by turnover as an estimate.
@@ -24,7 +24,7 @@ BasktIQ is an Android-first, local-first smallcase-style equity basket builder a
 
 ## Important accounting and data notes
 
-- A rebalance calculation is a proposal only. BasktIQ does not place broker orders.
+- A rebalance calculation is a proposal only. Saved proposals are durable local snapshots and do not post trades or reserve/spend wallet cash. Actual broker-confirmed fill entry and plan reconciliation are still under development; BasktIQ does not place broker orders.
 - Holdings are isolated by basket; the same security may be held independently in more than one basket.
 - Cash is shared across baskets. Reservations are deducted from available cash.
 - Ledger holdings and tradebook position summaries use aggregate weighted-average cost for the visible remaining holding cost basis; partial sells do not change that average. The performance engine and tradebook realised-P&L calculation separately reconstruct FIFO lots. The ledger checks imported quantities and weighted-average costs against the replayed fills before replacing a basket. This is not a substitute for a broker tax-lot statement.

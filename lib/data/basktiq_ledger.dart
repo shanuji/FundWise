@@ -942,6 +942,11 @@ class BasktIqLedger {
     required DateTime executedAt,
   }) async {
     _validateTrade(quantity, price, charges);
+    final normalizedSymbol = symbol.trim().toUpperCase();
+    final normalizedExchange = exchange.trim().toUpperCase();
+    if (normalizedSymbol.isEmpty || normalizedExchange.isEmpty) {
+      throw ArgumentError('A valid symbol and exchange are required.');
+    }
     final db = await database;
     await db.transaction((txn) async {
       final duplicate = await txn.query(

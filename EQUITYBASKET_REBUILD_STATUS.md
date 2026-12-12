@@ -26,12 +26,12 @@ Default product decisions: independent holdings and cost basis per basket, one s
 - The SQLite ledger and basket-specific tradebook reconstruction are implemented, but the ledger is not yet wired through every legacy screen.
 - OCR extraction is a candidate parser; every row requires review and real screenshots need device QA.
 - Zerodha contract-note PDF parsing, broker-side actual-fill reconciliation and an import exception resolution workflow remain incomplete. CSV/XLSX tradebook import is available; incomplete candidate rows block import and show diagnostics.
-- Rebalance now calculates holdings-aware full and buy-only proposals, includes liquidations for holdings removed from the target, and keeps NSE/BSE positions separate even when the ticker is identical. Saved proposals persist an immutable local snapshot of lines, reference prices, quantities and projected values. Saving never mutates holdings or wallet cash. Broker-confirmed fill entry and plan reconciliation are still pending.
+- Rebalance now calculates holdings-aware full and buy-only proposals, includes liquidations for holdings removed from the target, and keeps NSE/BSE positions separate even when the ticker is identical. Saved proposals persist an immutable local snapshot of lines, reference prices, quantities and projected values. Saving never mutates holdings or wallet cash. Broker-confirmed fills can now be entered manually against saved proposals. Each fill is committed atomically to the execution record, transaction ledger, basket holding and shared wallet; partial fills are supported, duplicate broker references are idempotent, and a plan becomes EXECUTED only when every proposed quantity is filled.
 - Quote adapter uses an unofficial public source in the current UI; it must not be represented as guaranteed live or exchange-authorised. Provider terms, coverage, timestamps and rate limits require verification.
 - Backup/restore is implemented as a local JSON envelope but is not encrypted. Data-preserving migration tests, corporate actions, actual-fill reconciliation, quote-provider verification and release-device QA remain required.
 
 ## Next implementation milestones
-1. Persist rebalance proposals with their target snapshot, exchange-qualified lines and reference prices.
+1. Add a dedicated plan detail / fill-entry screen so users can review the proposal and enter actual broker-confirmed fills without using the generic trade-entry workflow.
 2. Add manual broker-confirmed fill entry, including partial fills, per-fill charges, idempotent references and safe plan completion/cancellation. Never post holdings from a proposal alone.
 3. Add migration and restore regression coverage for the growing local schema.
 4. Improve quote timestamp/staleness presentation and verify provider coverage/terms.

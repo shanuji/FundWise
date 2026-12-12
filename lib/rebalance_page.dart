@@ -35,6 +35,7 @@ class _RebalancePageState extends State<RebalancePage> {
   bool _showShares = false;
   String _weightingMode = 'Custom weighted';
   RebalancePlan? _plan;
+  String? _savedPlanId;
   bool _loading = true;
   String? _error;
   String? _note;
@@ -95,6 +96,7 @@ class _RebalancePageState extends State<RebalancePage> {
       _targets = targets;
       _holdings = holdings;
       _plan = null;
+      _savedPlanId = null;
       _error = null;
       _note = 'Enter a verified price for every target and existing holding. Prices are not assumed live.';
     });
@@ -248,9 +250,61 @@ class _RebalancePageState extends State<RebalancePage> {
         additionalCash: cash,
         mode: _mode,
       );
-      setState(() { _plan = plan; _error = null; _note = 'Proposal only. No orders have been placed and holdings have not changed.'; });
+      setState(() { _plan = plan; _savedPlanId = null; _error = null; _note = 'Proposal only. No orders have been placed and holdings have not changed.'; });
     } catch (e) {
       setState(() { _plan = null; _error = e.toString(); });
+    }
+  }
+
+
+  Future<void> _saveProposal() async {
+    final plan = _plan;
+    final basketId = _basketId;
+    if (plan == null || basketId == null || _loading) return;
+    final planId = 'RB-$basketId-${DateTime.now().microsecondsSinceEpoch}';
+    setState(() { _loading = true; _error = null; });
+    try {
+      await _ledger.saveRebalanceProposal(
+        planId: planId,
+        basketId: basketId,
+        mode: plan.mode == RebalanceMode.full ? 'full' : 'buy-only',
+        startingHoldingsValue: plan.startingHoldingsValue,
+        additionalCash: plan.additionalCash,
+        sellProceeds: plan.sellProceeds,
+        buyValue: plan.buyValue,
+        cashRemaining: plan.cashRemaining,
+        createdAt: DateTime.now(),
+        lines: plan.lines.map((line) {
+          final exchange = line.constituent.exchange.toUpperCase();
+          final symbol = line.constituent.symbol.toUpperCase();
+          final key = RebalanceEngine.keyFor(exchange, symbol);
+          final price = double.parse(_prices[key]!.text.trim());
+          return <String, Object?>{
+            'symbol': symbol,
+            'exchange': exchange,
+            'company_name': line.constituent.name,
+            'target_weight': line.constituent.targetWeight,
+            'reference_price': price,
+            'current_quantity': line.currentQuantity,
+            'target_value': line.targetValue,
+            'proposed_buy': line.proposedBuy,
+            'proposed_sell': line.proposedSell,
+            'projected_quantity': line.projectedQuantity,
+            'projected_value': line.projectedValue,
+          };
+        }).toList(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _savedPlanId = planId;
+        _note = 'Proposal saved locally. Holdings and cash are unchanged; record broker-confirmed fills separately.';
+      });
+    } catch (e) {
+      if (mounted) setState(() {
+        _loading = false;
+        _error = 'Could not save rebalance proposal: $e';
+      });
     }
   }
 
@@ -523,6 +577,17 @@ class _RebalancePageState extends State<RebalancePage> {
                 _metric('Sell proceeds', _rupees(_plan!.sellProceeds)),
                 _metric('Proposed buys', _rupees(_plan!.buyValue)),
                 _metric('Cash remaining', _rupees(_plan!.cashRemaining)),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _loading || _savedPlanId != null ? null : _saveProposal,
+                    icon: const Icon(Icons.bookmark_add_outlined),
+                    label: Text(_savedPlanId == null ? 'Save proposal' : 'Proposal saved'),
+                  ),
+                ),
+                if (_savedPlanId != null)
+                  Text('Reference: $_savedPlanId', style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
                 const Divider(height: 22),
                 ..._plan!.lines.map((line) => ListTile(
                   contentPadding: EdgeInsets.zero,

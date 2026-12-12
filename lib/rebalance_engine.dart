@@ -111,7 +111,7 @@ class RebalanceEngine {
     }
     final targetValues = <String, double>{
       for (final item in targets)
-        item.symbol.toUpperCase():
+        item.symbol.trim().toUpperCase():
             targetPortfolioValue * item.targetWeight / totalWeight,
     };
 

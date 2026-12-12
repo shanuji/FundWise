@@ -969,9 +969,14 @@ class BasktIqLedger {
           'Basket $basketId has only ${allocation.quantity} shares of ${key[0]}; cannot sell $quantity.',
         );
       }
+      final remainingQuantity = allocation.quantity - quantity;
       await txn.update(
         'basket_holdings',
-        {'quantity': allocation.quantity - quantity},
+        {
+          'quantity': remainingQuantity,
+          // A fully closed position must not retain a stale average cost.
+          if (remainingQuantity == 0) 'average_cost': 0.0,
+        },
         where: 'basket_id = ? AND symbol = ? AND exchange = ?',
         whereArgs: [basketId, key[0], key[1]],
       );

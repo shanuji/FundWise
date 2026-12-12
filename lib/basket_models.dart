@@ -2,17 +2,22 @@ class BasketConstituent {
   final String symbol;
   final String name;
   final double targetWeight;
+  final String exchange;
 
   const BasketConstituent({
     required this.symbol,
     required this.name,
     required this.targetWeight,
+    this.exchange = 'NSE',
   });
+
+  String get allocationKey => '${exchange.trim().toUpperCase()}::${symbol.trim().toUpperCase()}';
 
   Map<String, Object?> toJson() => {
         'symbol': symbol,
         'name': name,
         'targetWeight': targetWeight,
+        'exchange': exchange,
       };
 
   factory BasketConstituent.fromJson(Map<String, Object?> json) =>
@@ -20,6 +25,7 @@ class BasketConstituent {
         symbol: json['symbol'] as String,
         name: (json['name'] as String?) ?? (json['symbol'] as String),
         targetWeight: (json['targetWeight'] as num).toDouble(),
+        exchange: (json['exchange'] as String?) ?? 'NSE',
       );
 }
 

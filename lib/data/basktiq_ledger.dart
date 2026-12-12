@@ -1223,6 +1223,28 @@ class BasktIqLedger {
         orderBy: 'executed_at, transaction_id');
   }
 
+  /// Cancels the unfilled remainder of a plan without reversing real fills.
+  /// Previously recorded transactions, holdings and cash entries are retained.
+  Future<bool> cancelRebalancePlan(String planId) async {
+    final normalizedId = planId.trim();
+    if (normalizedId.isEmpty) throw ArgumentError('A plan reference is required.');
+    final db = await database;
+    return db.transaction((txn) async {
+      final plans = await txn.query('rebalance_plans',
+          where: 'id = ?', whereArgs: [normalizedId]);
+      if (plans.isEmpty) throw StateError('Unknown rebalance proposal: $normalizedId');
+      final status = plans.single['status'] as String;
+      if (!['PROPOSED', 'APPROVED', 'PARTIAL'].contains(status)) return false;
+      await txn.update('rebalance_plans', {'status': 'CANCELLED'},
+          where: 'id = ?', whereArgs: [normalizedId]);
+      // A legacy reserved plan may coexist with the newer saved-proposal flow.
+      // Release only its remaining reservation; never touch executed fills.
+      await txn.update('cash_reservations', {'remaining_amount': 0},
+          where: 'plan_id = ?', whereArgs: [normalizedId]);
+      return true;
+    });
+  }
+
   /// Reassigns shares between independent basket ledgers. The transfer is
   /// non-market and does not change shared wallet cash or create P&L.
   Future<void> transferAllocation({

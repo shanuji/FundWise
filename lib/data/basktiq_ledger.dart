@@ -1247,8 +1247,16 @@ class BasktIqLedger {
       final buy = line['proposed_buy'] as int;
       final sell = line['proposed_sell'] as int;
       final projected = line['projected_quantity'] as int;
-      if (symbol.isEmpty || (exchange != 'NSE' && exchange != 'BSE') ||
+      final weight = (line['target_weight'] as num).toDouble();
+      final targetValue = (line['target_value'] as num).toDouble();
+      final projectedValue = (line['projected_value'] as num).toDouble();
+      final companyName = (line['company_name'] as String? ?? symbol).trim();
+      if (symbol.isEmpty || companyName.isEmpty ||
+          (exchange != 'NSE' && exchange != 'BSE') ||
           !seen.add(key) || !price.isFinite || price <= 0 ||
+          !weight.isFinite || weight < 0 || weight > 100 ||
+          !targetValue.isFinite || targetValue < 0 ||
+          !projectedValue.isFinite || projectedValue < 0 ||
           current < 0 || buy < 0 || sell < 0 || projected < 0 ||
           (normalizedMode == 'buy-only' && sell != 0) ||
           projected != current + buy - sell) {

@@ -1449,13 +1449,24 @@ class BasktIqLedger {
           !projectedValue.isFinite || projectedValue < 0 ||
           current < 0 || buy < 0 || sell < 0 || projected < 0 ||
           (normalizedMode == 'buy-only' && sell != 0) ||
-          projected != current + buy - sell) {
+          (buy > 0 && sell > 0) ||
+          projected != current + buy - sell ||
+          (projectedValue - projected * price).abs() > 0.05) {
         throw ArgumentError('Invalid or duplicate rebalance line: $key.');
       }
     }
     final db = await database;
     await db.transaction((txn) async {
       await _requireBasket(txn, basketId);
+      // Reject a proposal if holdings changed after its calculation preview.
+      for (final line in lines) {
+        final symbol = (line['symbol'] as String).trim().toUpperCase();
+        final exchange = ((line['exchange'] as String?) ?? 'NSE').trim().toUpperCase();
+        final actual = await _allocation(txn, basketId, [symbol, exchange]);
+        if (actual.quantity != (line['current_quantity'] as int)) {
+          throw StateError('Holdings for $exchange:$symbol changed after this proposal was calculated. Recalculate before saving.');
+        }
+      }
       await txn.insert('rebalance_plans', {
         'id': planId.trim(),
         'basket_id': basketId,

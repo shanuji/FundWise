@@ -26,7 +26,7 @@ Default product decisions: independent holdings and cost basis per basket, one s
 - The SQLite ledger and basket-specific tradebook reconstruction are implemented, but the ledger is not yet wired through every legacy screen.
 - OCR extraction is a candidate parser; every row requires review and real screenshots need device QA.
 - Zerodha contract-note PDF parsing, broker-side actual-fill reconciliation and an import exception resolution workflow remain incomplete. CSV/XLSX tradebook import is available; incomplete candidate rows block import and show diagnostics.
-- Rebalance now calculates holdings-aware full and buy-only proposals, includes liquidations for holdings removed from the target, and keeps NSE/BSE positions separate even when the ticker is identical. The proposal remains advisory: there is no broker order placement or durable per-plan fill workflow yet.
+- Rebalance now calculates holdings-aware full and buy-only proposals, includes liquidations for holdings removed from the target, and keeps NSE/BSE positions separate even when the ticker is identical. Saved proposals persist an immutable local snapshot of lines, reference prices, quantities and projected values. Saving never mutates holdings or wallet cash. Broker-confirmed fill entry and plan reconciliation are still pending.
 - Quote adapter uses an unofficial public source in the current UI; it must not be represented as guaranteed live or exchange-authorised. Provider terms, coverage, timestamps and rate limits require verification.
 - Backup/restore is implemented as a local JSON envelope but is not encrypted. Data-preserving migration tests, corporate actions, actual-fill reconciliation, quote-provider verification and release-device QA remain required.
 

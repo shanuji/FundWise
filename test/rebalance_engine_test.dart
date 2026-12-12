@@ -96,6 +96,39 @@ void main() {
     );
   });
 
+  test('requires a separate BSE quote for an existing BSE holding', () {
+    expect(
+      () => engine.calculate(
+        targets: const [
+          BasketConstituent(symbol: 'AAA', name: 'Alpha', targetWeight: 100),
+        ],
+        currentQuantities: const {'BSE::ABC': 2},
+        prices: const {'AAA': 100.0, 'ABC': 200.0},
+        additionalCash: 0,
+        mode: RebalanceMode.full,
+      ),
+      throwsArgumentError,
+    );
+  });
+
+  test('buy-only keeps same-symbol exchange positions independent', () {
+    final plan = engine.calculate(
+      targets: const [
+        BasketConstituent(symbol: 'ABC', name: 'ABC NSE', targetWeight: 50, exchange: 'NSE'),
+        BasketConstituent(symbol: 'ABC', name: 'ABC BSE', targetWeight: 50, exchange: 'BSE'),
+      ],
+      currentQuantities: const {'NSE::ABC': 2, 'BSE::ABC': 1},
+      prices: const {'NSE::ABC': 100.0, 'BSE::ABC': 200.0},
+      additionalCash: 300,
+      mode: RebalanceMode.buyOnly,
+    );
+
+    expect(plan.lines, hasLength(2));
+    expect(plan.lines.every((line) => line.proposedSell == 0), isTrue);
+    expect(plan.lines[0].currentQuantity, 2);
+    expect(plan.lines[1].currentQuantity, 1);
+  });
+
   test('rejects a budget below zero and invalid target weights', () {
     expect(
       () => engine.calculate(

@@ -31,9 +31,8 @@ Default product decisions: independent holdings and cost basis per basket, one s
 - Backup/restore is implemented as a local JSON envelope but is not encrypted. Data-preserving migration tests, corporate actions, actual-fill reconciliation, quote-provider verification and release-device QA remain required.
 
 ## Next implementation milestones
-1. Add a dedicated plan detail / fill-entry screen so users can review the proposal and enter actual broker-confirmed fills without using the generic trade-entry workflow.
-2. Add manual broker-confirmed fill entry, including partial fills, per-fill charges, idempotent references and safe plan completion/cancellation. Never post holdings from a proposal alone.
-3. Add migration and restore regression coverage for the growing local schema.
-4. Improve quote timestamp/staleness presentation and verify provider coverage/terms.
-5. Add Zerodha contract-note PDF parsing and a guided exception-resolution workflow.
-6. Add corporate actions, encrypted backup and release-device QA.
+1. Add dedicated database-level regression coverage for proposal persistence, partial fills, duplicate references, cancellation and migration/restore across schema versions.
+2. Reconcile manually entered fills against a broker tradebook import, with explicit conflict review rather than silently double-counting fills already imported.
+3. Improve quote timestamp/staleness presentation and verify provider coverage/terms.
+4. Add Zerodha contract-note PDF parsing and a guided exception-resolution workflow.
+5. Add corporate actions, encrypted backup and release-device QA.

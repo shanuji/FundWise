@@ -64,7 +64,7 @@ class RebalanceEngine {
   }
 
   double? _price(Map<String, double> prices, String key, String symbol) =>
-      prices[key] ?? prices[symbol];
+      prices[key] ?? (key.startsWith('NSE::') ? prices[symbol] : null);
 
   RebalancePlan calculate({
     required List<BasketConstituent> targets,

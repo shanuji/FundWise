@@ -766,7 +766,7 @@ class BasktIqLedger {
       final backupVersion = versionRows.isEmpty
           ? 0
           : (versionRows.first.values.first as num).toInt();
-      if (backupVersion < 1 || backupVersion > 2) {
+      if (backupVersion < 1 || backupVersion > 3) {
         throw FormatException('Unsupported BasktIQ database version: $backupVersion.');
       }
       final integrity = await candidate.rawQuery('PRAGMA integrity_check');

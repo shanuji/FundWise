@@ -20,7 +20,7 @@ class BasktIqLedger {
     final root = await getDatabasesPath();
     final db = await openDatabase(
       p.join(root, 'basktiq_ledger.db'),
-      version: 2,
+      version: 3,
       onCreate: _createSchema,
       onUpgrade: _upgradeSchema,
       onConfigure: (db) async {
@@ -112,7 +112,31 @@ class BasktIqLedger {
           ('PROPOSED','APPROVED','PARTIAL','EXECUTED','CANCELLED','EXPIRED')),
         expires_at TEXT,
         created_at TEXT NOT NULL,
+        mode TEXT NOT NULL DEFAULT 'full',
+        starting_holdings_value REAL NOT NULL DEFAULT 0,
+        additional_cash REAL NOT NULL DEFAULT 0,
+        sell_proceeds REAL NOT NULL DEFAULT 0,
+        buy_value REAL NOT NULL DEFAULT 0,
+        cash_remaining REAL NOT NULL DEFAULT 0,
         FOREIGN KEY (basket_id) REFERENCES baskets(id)
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE rebalance_plan_lines (
+        plan_id TEXT NOT NULL,
+        symbol TEXT NOT NULL,
+        exchange TEXT NOT NULL,
+        company_name TEXT NOT NULL,
+        target_weight REAL NOT NULL,
+        reference_price REAL NOT NULL CHECK (reference_price > 0),
+        current_quantity INTEGER NOT NULL CHECK (current_quantity >= 0),
+        target_value REAL NOT NULL,
+        proposed_buy INTEGER NOT NULL CHECK (proposed_buy >= 0),
+        proposed_sell INTEGER NOT NULL CHECK (proposed_sell >= 0),
+        projected_quantity INTEGER NOT NULL CHECK (projected_quantity >= 0),
+        projected_value REAL NOT NULL,
+        PRIMARY KEY (plan_id, symbol, exchange),
+        FOREIGN KEY (plan_id) REFERENCES rebalance_plans(id) ON DELETE CASCADE
       )
     ''');
     await db.execute('''
@@ -156,6 +180,32 @@ class BasktIqLedger {
           PRIMARY KEY (basket_id, target_version, symbol, exchange),
           FOREIGN KEY (basket_id) REFERENCES baskets(id),
           FOREIGN KEY (symbol, exchange) REFERENCES securities(symbol, exchange)
+        )
+      ''');
+    }
+    if (oldVersion < 3) {
+      await db.execute("ALTER TABLE rebalance_plans ADD COLUMN mode TEXT NOT NULL DEFAULT 'full'");
+      await db.execute('ALTER TABLE rebalance_plans ADD COLUMN starting_holdings_value REAL NOT NULL DEFAULT 0');
+      await db.execute('ALTER TABLE rebalance_plans ADD COLUMN additional_cash REAL NOT NULL DEFAULT 0');
+      await db.execute('ALTER TABLE rebalance_plans ADD COLUMN sell_proceeds REAL NOT NULL DEFAULT 0');
+      await db.execute('ALTER TABLE rebalance_plans ADD COLUMN buy_value REAL NOT NULL DEFAULT 0');
+      await db.execute('ALTER TABLE rebalance_plans ADD COLUMN cash_remaining REAL NOT NULL DEFAULT 0');
+      await db.execute('''
+        CREATE TABLE rebalance_plan_lines (
+          plan_id TEXT NOT NULL,
+          symbol TEXT NOT NULL,
+          exchange TEXT NOT NULL,
+          company_name TEXT NOT NULL,
+          target_weight REAL NOT NULL,
+          reference_price REAL NOT NULL CHECK (reference_price > 0),
+          current_quantity INTEGER NOT NULL CHECK (current_quantity >= 0),
+          target_value REAL NOT NULL,
+          proposed_buy INTEGER NOT NULL CHECK (proposed_buy >= 0),
+          proposed_sell INTEGER NOT NULL CHECK (proposed_sell >= 0),
+          projected_quantity INTEGER NOT NULL CHECK (projected_quantity >= 0),
+          projected_value REAL NOT NULL,
+          PRIMARY KEY (plan_id, symbol, exchange),
+          FOREIGN KEY (plan_id) REFERENCES rebalance_plans(id) ON DELETE CASCADE
         )
       ''');
     }
@@ -1158,6 +1208,109 @@ class BasktIqLedger {
         'note': note,
       });
     });
+  }
+
+  /// Persists a rebalance proposal as an immutable reference snapshot.
+  /// Saving it never posts trades or changes holdings or wallet cash.
+  Future<void> saveRebalanceProposal({
+    required String planId,
+    required String basketId,
+    required String mode,
+    required double startingHoldingsValue,
+    required double additionalCash,
+    required double sellProceeds,
+    required double buyValue,
+    required double cashRemaining,
+    required DateTime createdAt,
+    required List<Map<String, Object?>> lines,
+  }) async {
+    final normalizedMode = mode.trim().toLowerCase();
+    if (planId.trim().isEmpty ||
+        (normalizedMode != 'full' && normalizedMode != 'buy-only') ||
+        ![
+          startingHoldingsValue,
+          additionalCash,
+          sellProceeds,
+          buyValue,
+          cashRemaining,
+        ].every((value) => value.isFinite && value >= 0) ||
+        lines.isEmpty) {
+      throw ArgumentError('A valid rebalance proposal is required.');
+    }
+    final seen = <String>{};
+    for (final line in lines) {
+      final symbol = (line['symbol'] as String).trim().toUpperCase();
+      final exchange = ((line['exchange'] as String?) ?? 'NSE').trim().toUpperCase();
+      final key = '$exchange::$symbol';
+      final price = (line['reference_price'] as num).toDouble();
+      final current = line['current_quantity'] as int;
+      final buy = line['proposed_buy'] as int;
+      final sell = line['proposed_sell'] as int;
+      final projected = line['projected_quantity'] as int;
+      if (symbol.isEmpty || (exchange != 'NSE' && exchange != 'BSE') ||
+          !seen.add(key) || !price.isFinite || price <= 0 ||
+          current < 0 || buy < 0 || sell < 0 || projected < 0 ||
+          (normalizedMode == 'buy-only' && sell != 0) ||
+          projected != current + buy - sell) {
+        throw ArgumentError('Invalid or duplicate rebalance line: $key.');
+      }
+    }
+    final db = await database;
+    await db.transaction((txn) async {
+      await _requireBasket(txn, basketId);
+      await txn.insert('rebalance_plans', {
+        'id': planId.trim(),
+        'basket_id': basketId,
+        'status': 'PROPOSED',
+        'expires_at': null,
+        'created_at': createdAt.toUtc().toIso8601String(),
+        'mode': normalizedMode,
+        'starting_holdings_value': startingHoldingsValue,
+        'additional_cash': additionalCash,
+        'sell_proceeds': sellProceeds,
+        'buy_value': buyValue,
+        'cash_remaining': cashRemaining,
+      });
+      for (final line in lines) {
+        final symbol = (line['symbol'] as String).trim().toUpperCase();
+        final exchange = ((line['exchange'] as String?) ?? 'NSE').trim().toUpperCase();
+        await _requireSecurity(txn, symbol, exchange);
+        await txn.insert('rebalance_plan_lines', {
+          'plan_id': planId.trim(),
+          'symbol': symbol,
+          'exchange': exchange,
+          'company_name': (line['company_name'] as String?) ?? symbol,
+          'target_weight': (line['target_weight'] as num).toDouble(),
+          'reference_price': (line['reference_price'] as num).toDouble(),
+          'current_quantity': line['current_quantity'],
+          'target_value': line['target_value'],
+          'proposed_buy': line['proposed_buy'],
+          'proposed_sell': line['proposed_sell'],
+          'projected_quantity': line['projected_quantity'],
+          'projected_value': line['projected_value'],
+        });
+      }
+    });
+  }
+
+  Future<List<Map<String, Object?>>> rebalancePlans(String basketId) async {
+    final db = await database;
+    return db.query(
+      'rebalance_plans',
+      where: 'basket_id = ?',
+      whereArgs: [basketId],
+      orderBy: 'created_at DESC',
+    );
+  }
+
+  Future<List<Map<String, Object?>>> rebalancePlanLines(String planId) async {
+    final db = await database;
+    return db.query(
+      'rebalance_plan_lines',
+      where: 'plan_id = ?',
+      whereArgs: [planId],
+      orderBy: 'exchange, symbol',
+    );
   }
 
   /// Creates a proposed plan and reserves shared cash atomically.

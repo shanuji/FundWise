@@ -70,12 +70,17 @@ class _RebalancePageState extends State<RebalancePage> {
     }
   }
 
+  String _rowKey(Map<String, Object?> row) => RebalanceEngine.keyFor(
+        (row['exchange'] as String?) ?? 'NSE',
+        row['symbol'] as String,
+      );
+
   Future<void> _loadBasket(String id) async {
     final targets = await _ledger.basketTargets(id);
     final holdings = await _ledger.basketHoldings(id);
     final symbols = <String>{
-      ...targets.map((r) => (r['symbol'] as String).toUpperCase()),
-      ...holdings.map((r) => (r['symbol'] as String).toUpperCase()),
+      ...targets.map(_rowKey),
+      ...holdings.map(_rowKey),
     };
     for (final stale in _prices.keys.where((key) => !symbols.contains(key)).toList()) {
       _prices.remove(stale)?.dispose();
@@ -96,22 +101,21 @@ class _RebalancePageState extends State<RebalancePage> {
   }
 
   Future<void> _refreshQuotes() async {
-    final exchanges = <String>{
-      ..._targets.map((row) => ((row['exchange'] as String?) ?? 'NSE').trim().toUpperCase()),
-      ..._holdings.map((row) => ((row['exchange'] as String?) ?? 'NSE').trim().toUpperCase()),
-    };
-    if (exchanges.any((exchange) => exchange != 'NSE')) {
-      setState(() {
-        _error = null;
-        _note = 'Automatic refresh is paused because this basket contains BSE holdings or targets. Enter verified BSE prices manually; NSE quotes must not be applied to BSE listings.';
-      });
+    final symbolsByExchange = <String, List<String>>{};
+    for (final row in [..._targets, ..._holdings]) {
+      final exchange = ((row['exchange'] as String?) ?? 'NSE').trim().toUpperCase();
+      symbolsByExchange.putIfAbsent(exchange, () => <String>[]);
+      symbolsByExchange[exchange]!.add((row['symbol'] as String).trim().toUpperCase());
+    }
+    if (symbolsByExchange.keys.any((exchange) => exchange != 'NSE' && exchange != 'BSE')) {
+      setState(() => _error = 'Only NSE and BSE cash-equity quotes are supported.');
       return;
     }
-    final symbols = _prices.keys.toList();
-    if (symbols.isEmpty) return;
-    setState(() { _loading = true; _error = null; _note = 'Fetching unofficial NSE quotes…'; });
+    final requested = symbolsByExchange.values.fold<int>(0, (sum, rows) => sum + rows.toSet().length);
+    if (requested == 0) return;
+    setState(() { _loading = true; _error = null; _note = 'Fetching unofficial NSE/BSE quotes…'; });
     try {
-      final quotes = await _priceProvider.fetchQuotes(symbols);
+      final quotes = await _priceProvider.fetchQuotesByExchange(symbolsByExchange);
       if (!mounted) return;
       setState(() {
         for (final entry in quotes.entries) {
@@ -119,8 +123,8 @@ class _RebalancePageState extends State<RebalancePage> {
         }
         _loading = false;
         _note = quotes.isEmpty
-            ? 'No quotes returned. Enter prices manually; no values were assumed.'
-            : 'Updated ${quotes.length}/${symbols.length} quotes from Yahoo Finance NSE (unofficial). Verify timestamps and prices before trading.';
+            ? 'No quotes returned. Enter verified prices manually; no values were assumed.'
+            : 'Updated ${quotes.length}/${requested} exchange-specific Yahoo Finance quotes (unofficial). Verify timestamps and prices before trading.';
       });
     } catch (e) {
       if (mounted) setState(() { _loading = false; _error = 'Quote refresh failed: $e'; });
@@ -180,14 +184,15 @@ class _RebalancePageState extends State<RebalancePage> {
           if (retained.isNotEmpty && retainedWeight > 0)
             ...retained.map((row) => <String, Object?>{
               'symbol': row['symbol'],
+              'exchange': row['exchange'] ?? 'NSE',
               'company_name': row['company_name'] ?? row['symbol'],
               'target_weight': (row['target_weight'] as num).toDouble() *
                 (100 - extractedWeight) / retainedWeight,
             }),
         ];
         final symbols = <String>{
-          ...merged.map((r) => (r['symbol'] as String).toUpperCase()),
-          ...holdings.map((r) => (r['symbol'] as String).toUpperCase()),
+          ...merged.map(_rowKey),
+          ...holdings.map(_rowKey),
         };
         for (final symbol in symbols) {
           _prices.putIfAbsent(symbol, () => TextEditingController());
@@ -210,26 +215,18 @@ class _RebalancePageState extends State<RebalancePage> {
 
   void _calculate() {
     try {
-      final exchangeBySymbol = <String, String>{};
-      for (final row in [..._targets, ..._holdings]) {
-        final symbol = (row['symbol'] as String).trim().toUpperCase();
-        final exchange = ((row['exchange'] as String?) ?? 'NSE').trim().toUpperCase();
-        final previous = exchangeBySymbol.putIfAbsent(symbol, () => exchange);
-        if (previous != exchange) {
-          throw StateError('This basket contains $symbol on both $previous and $exchange. Rebalance needs exchange-specific price and quantity keys; these listings must not be combined.');
-        }
-      }
-      final targetLines = _targets.map((row) => BasketConstituent(
+       final targetLines = _targets.map((row) => BasketConstituent(
         symbol: row['symbol'] as String,
         name: row['company_name'] as String,
         targetWeight: (row['target_weight'] as num).toDouble(),
+        exchange: (row['exchange'] as String?) ?? 'NSE',
       )).toList();
       final quantities = <String, int>{};
       for (final row in _holdings) {
-        quantities[(row['symbol'] as String).toUpperCase()] = (row['quantity'] as num).toInt();
+        quantities[_rowKey(row)] = (row['quantity'] as num).toInt();
       }
       final symbols = <String>{
-        ...targetLines.map((e) => e.symbol.toUpperCase()),
+        ...targetLines.map((e) => e.allocationKey),
         ...quantities.keys,
       };
       final prices = <String, double>{};
@@ -261,12 +258,12 @@ class _RebalancePageState extends State<RebalancePage> {
   int? _targetQuantity(Map<String, Object?> row) {
     var total = double.tryParse(_cash.text.trim()) ?? 0;
     for (final holding in _holdings) {
-      final symbol = (holding['symbol'] as String).toUpperCase();
+      final symbol = _rowKey(holding);
       final price = double.tryParse(_prices[symbol]?.text.trim() ?? '');
       if (price == null || price <= 0) return null;
       total += (holding['quantity'] as num).toDouble() * price;
     }
-    final symbol = (row['symbol'] as String).toUpperCase();
+    final symbol = _rowKey(row);
     final price = double.tryParse(_prices[symbol]?.text.trim() ?? '');
     if (price == null || price <= 0 || total <= 0) return null;
     final weight = (row['target_weight'] as num).toDouble();
@@ -286,7 +283,7 @@ class _RebalancePageState extends State<RebalancePage> {
       for (final row in _targets) {
         await _ledger.upsertSecurity(
           symbol: (row['symbol'] as String).toUpperCase(),
-          exchange: 'NSE',
+          exchange: ((row['exchange'] as String?) ?? 'NSE').trim().toUpperCase(),
           companyName: (row['company_name'] as String?) ?? (row['symbol'] as String),
         );
       }
@@ -294,7 +291,7 @@ class _RebalancePageState extends State<RebalancePage> {
         basketId: _basketId!,
         targets: _targets.map((row) => <String, Object?>{
           'symbol': (row['symbol'] as String).toUpperCase(),
-          'exchange': 'NSE',
+          'exchange': ((row['exchange'] as String?) ?? 'NSE').trim().toUpperCase(),
           'target_weight': (row['target_weight'] as num).toDouble(),
         }).toList(),
         effectiveAt: DateTime.now(),
@@ -409,7 +406,7 @@ class _RebalancePageState extends State<RebalancePage> {
               _showShares = value.first;
               if (_showShares) {
                 for (final row in _targets) {
-                  final symbol = (row['symbol'] as String).toUpperCase();
+                  final symbol = _rowKey(row);
                   _shareQuantities[symbol]?.text = (_targetQuantity(row) ?? 0).toString();
                 }
               }
@@ -423,10 +420,10 @@ class _RebalancePageState extends State<RebalancePage> {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Row(children: [
-                  Expanded(flex: 5, child: Text('${row['company_name']}\n$symbol', style: const TextStyle(fontWeight: FontWeight.w700, color: _navy))),
+                  Expanded(flex: 5, child: Text('${row['company_name']}\n$symbol · ${(row['exchange'] as String?) ?? 'NSE'}', style: const TextStyle(fontWeight: FontWeight.w700, color: _navy))),
                   SizedBox(width: 88, child: _showShares
                     ? TextField(
-                        controller: _shareQuantities[symbol.toUpperCase()],
+                        controller: _shareQuantities[_rowKey(row)],
                         keyboardType: TextInputType.number,
                         decoration: const InputDecoration(suffixText: 'qty', isDense: true),
                         onChanged: (value) {
@@ -435,10 +432,10 @@ class _RebalancePageState extends State<RebalancePage> {
                           final values = <String, double>{};
                           var totalValue = 0.0;
                           for (final target in _targets) {
-                            final targetSymbol = (target['symbol'] as String).toUpperCase();
+                            final targetSymbol = _rowKey(target);
                             final price = double.tryParse(_prices[targetSymbol]?.text.trim() ?? '');
                             if (price == null || !price.isFinite || price <= 0) return;
-                            final quantity = targetSymbol == symbol.toUpperCase()
+                            final quantity = targetSymbol == _rowKey(row)
                                 ? shares
                                 : int.tryParse(_shareQuantities[targetSymbol]?.text.trim() ?? '') ??
                                     _targetQuantity(target) ?? 0;
@@ -449,7 +446,7 @@ class _RebalancePageState extends State<RebalancePage> {
                           if (totalValue <= 0) return;
                           setState(() {
                             for (final target in _targets) {
-                              final targetSymbol = (target['symbol'] as String).toUpperCase();
+                              final targetSymbol = _rowKey(target);
                               target['target_weight'] = values[targetSymbol]! / totalValue * 100;
                             }
                             // Keep the displayed allocation at exactly 100% despite rounding drift.
@@ -530,7 +527,7 @@ class _RebalancePageState extends State<RebalancePage> {
                 ..._plan!.lines.map((line) => ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(line.constituent.name, style: const TextStyle(fontWeight: FontWeight.w800)),
-                  subtitle: Text('${line.constituent.symbol} • Target ${line.constituent.targetWeight.toStringAsFixed(2)}% • Projected ${line.projectedQuantity} shares'),
+                  subtitle: Text('${line.constituent.symbol} · ${line.constituent.exchange} • Target ${line.constituent.targetWeight.toStringAsFixed(2)}% • Projected ${line.projectedQuantity} shares'),
                   trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
                     Text(line.proposedBuy > 0 ? '+${line.proposedBuy} BUY' : line.proposedSell > 0 ? '-${line.proposedSell} SELL' : 'HOLD', style: TextStyle(fontWeight: FontWeight.w900, color: line.proposedBuy > 0 ? _green : line.proposedSell > 0 ? _red : _navy)),
                     Text(_rupees(line.projectedValue), style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),

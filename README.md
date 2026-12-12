@@ -54,4 +54,4 @@ flutter build apk --release
 GitHub Actions builds the release APK on the `basktiq-product-build` branch. Open the successful workflow run, download the `BasktIQ-Release-APK` artifact ZIP, extract it, and install `app-release.apk`.
 
 
-Rebalance execution is manual and broker-confirmed: BasktIQ does not place orders. Fill records support partial executions, charges, idempotent broker references, and completion only after every proposed buy and sell quantity is filled. Proposal creation alone never changes holdings or cash.
+Rebalance execution is manual and broker-confirmed: BasktIQ does not place orders. Fill records support partial executions, per-fill charges, idempotent broker references, and completion only after every proposed buy and sell quantity is filled. Saved proposals show cumulative filled and remaining quantities plus the recorded broker references. Users can cancel the unfilled remainder; already recorded fills, holdings, transactions and cash entries are retained and never reversed by cancellation. Proposal creation alone never changes holdings or cash.

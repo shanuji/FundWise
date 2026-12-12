@@ -20,7 +20,7 @@ class BasktIqLedger {
     final root = await getDatabasesPath();
     final db = await openDatabase(
       p.join(root, 'basktiq_ledger.db'),
-      version: 3,
+      version: 4,
       onCreate: _createSchema,
       onUpgrade: _upgradeSchema,
       onConfigure: (db) async {
@@ -140,6 +140,21 @@ class BasktIqLedger {
       )
     ''');
     await db.execute('''
+      CREATE TABLE rebalance_plan_fills (
+        transaction_id TEXT PRIMARY KEY,
+        source_trade_id TEXT NOT NULL UNIQUE,
+        plan_id TEXT NOT NULL,
+        symbol TEXT NOT NULL,
+        exchange TEXT NOT NULL,
+        side TEXT NOT NULL CHECK (side IN ('BUY','SELL')),
+        quantity INTEGER NOT NULL CHECK (quantity > 0),
+        price REAL NOT NULL CHECK (price > 0),
+        charges REAL NOT NULL DEFAULT 0 CHECK (charges >= 0),
+        executed_at TEXT NOT NULL,
+        FOREIGN KEY (plan_id) REFERENCES rebalance_plans(id)
+      )
+    ''');
+    await db.execute('''
       CREATE TABLE cash_reservations (
         plan_id TEXT PRIMARY KEY,
         reserved_amount REAL NOT NULL CHECK (reserved_amount >= 0),
@@ -162,6 +177,7 @@ class BasktIqLedger {
     await db.execute(
       'CREATE INDEX idx_transactions_date ON ledger_transactions(executed_at)',
     );
+    await db.execute('CREATE INDEX idx_rebalance_fills_plan ON rebalance_plan_fills(plan_id, symbol, exchange, side)');
     await db.execute(
       'CREATE INDEX idx_basket_holdings_security ON basket_holdings(symbol, exchange)',
     );
@@ -208,6 +224,24 @@ class BasktIqLedger {
           FOREIGN KEY (plan_id) REFERENCES rebalance_plans(id) ON DELETE CASCADE
         )
       ''');
+    }
+    if (oldVersion < 4) {
+      await db.execute('''
+        CREATE TABLE rebalance_plan_fills (
+          transaction_id TEXT PRIMARY KEY,
+          source_trade_id TEXT NOT NULL UNIQUE,
+          plan_id TEXT NOT NULL,
+          symbol TEXT NOT NULL,
+          exchange TEXT NOT NULL,
+          side TEXT NOT NULL CHECK (side IN ('BUY','SELL')),
+          quantity INTEGER NOT NULL CHECK (quantity > 0),
+          price REAL NOT NULL CHECK (price > 0),
+          charges REAL NOT NULL DEFAULT 0 CHECK (charges >= 0),
+          executed_at TEXT NOT NULL,
+          FOREIGN KEY (plan_id) REFERENCES rebalance_plans(id)
+        )
+      ''');
+      await db.execute('CREATE INDEX idx_rebalance_fills_plan ON rebalance_plan_fills(plan_id, symbol, exchange, side)');
     }
   }
 
@@ -1053,6 +1087,140 @@ class BasktIqLedger {
       });
       await _assertAllocationInvariant(txn, key[0], key[1]);
     });
+  }
+
+  /// Records a broker-confirmed fill against a saved proposal; this never
+  /// places an order. The fill, holding, cash movement and plan status commit
+  /// atomically. Repeated broker references are idempotent.
+  Future<bool> recordRebalanceFill({
+    required String transactionId,
+    required String sourceTradeId,
+    required String planId,
+    required String symbol,
+    required String exchange,
+    required String side,
+    required int quantity,
+    required double price,
+    required double charges,
+    required DateTime executedAt,
+  }) async {
+    _validateTrade(quantity, price, charges);
+    final normalizedSymbol = symbol.trim().toUpperCase();
+    final normalizedExchange = exchange.trim().toUpperCase();
+    final normalizedSide = side.trim().toUpperCase();
+    final reference = sourceTradeId.trim();
+    if (transactionId.trim().isEmpty || reference.isEmpty ||
+        normalizedSymbol.isEmpty || normalizedExchange.isEmpty ||
+        (normalizedSide != 'BUY' && normalizedSide != 'SELL')) {
+      throw ArgumentError('A valid fill reference, security and BUY/SELL side are required.');
+    }
+    final db = await database;
+    return db.transaction((txn) async {
+      final duplicate = await txn.query('rebalance_plan_fills',
+          where: 'source_trade_id = ?', whereArgs: [reference]);
+      if (duplicate.isNotEmpty) {
+        final prior = duplicate.single;
+        final same = prior['transaction_id'] == transactionId.trim() &&
+            prior['plan_id'] == planId &&
+            prior['symbol'] == normalizedSymbol &&
+            prior['exchange'] == normalizedExchange &&
+            prior['side'] == normalizedSide &&
+            prior['quantity'] == quantity &&
+            ((prior['price'] as num).toDouble() - price).abs() < 0.000001 &&
+            ((prior['charges'] as num).toDouble() - charges).abs() < 0.000001 &&
+            prior['executed_at'] == executedAt.toUtc().toIso8601String();
+        if (!same) throw StateError('This broker fill reference is already used for different details.');
+        return false;
+      }
+      final plans = await txn.query('rebalance_plans', where: 'id = ?', whereArgs: [planId]);
+      if (plans.isEmpty) throw StateError('Unknown rebalance proposal: $planId');
+      final plan = plans.single;
+      if (!['PROPOSED', 'APPROVED', 'PARTIAL'].contains(plan['status'])) {
+        throw StateError('This proposal is no longer accepting fills (\${plan['status']}).');
+      }
+      final lines = await txn.query('rebalance_plan_lines',
+          where: 'plan_id = ? AND symbol = ? AND exchange = ?',
+          whereArgs: [planId, normalizedSymbol, normalizedExchange]);
+      if (lines.isEmpty) throw StateError('Security is not part of this proposal.');
+      final line = lines.single;
+      final allowed = (line[normalizedSide == 'BUY' ? 'proposed_buy' : 'proposed_sell'] as num).toInt();
+      final priorRows = await txn.rawQuery(
+        '''SELECT COALESCE(SUM(quantity), 0) AS filled
+           FROM rebalance_plan_fills
+           WHERE plan_id = ? AND symbol = ? AND exchange = ? AND side = ?''',
+        [planId, normalizedSymbol, normalizedExchange, normalizedSide],
+      );
+      final alreadyFilled = (priorRows.first['filled'] as num).toInt();
+      if (alreadyFilled + quantity > allowed) {
+        throw StateError('Fill exceeds remaining proposed \${normalizedSide.toLowerCase()} quantity (\${allowed - alreadyFilled} shares remain).');
+      }
+      final basketId = plan['basket_id'] as String;
+      await _requireBasket(txn, basketId);
+      await _requireSecurity(txn, normalizedSymbol, normalizedExchange);
+      final key = [normalizedSymbol, normalizedExchange];
+      final allocation = await _allocation(txn, basketId, key);
+      if (normalizedSide == 'SELL' && allocation.quantity < quantity) {
+        throw StateError('Basket has only \${allocation.quantity} shares available to sell.');
+      }
+      final nextQuantity = normalizedSide == 'BUY'
+          ? allocation.quantity + quantity : allocation.quantity - quantity;
+      final nextAverage = normalizedSide == 'BUY'
+          ? ((allocation.quantity * allocation.averageCost) + quantity * price + charges) / nextQuantity
+          : allocation.averageCost;
+      await txn.insert('basket_holdings', {
+        'basket_id': basketId, 'symbol': key[0], 'exchange': key[1],
+        'quantity': nextQuantity,
+        'average_cost': nextQuantity == 0 ? 0.0 : nextAverage,
+        'excluded_from_target': 0,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      final timestamp = executedAt.toUtc().toIso8601String();
+      await txn.insert('rebalance_plan_fills', {
+        'transaction_id': transactionId.trim(), 'source_trade_id': reference,
+        'plan_id': planId, 'symbol': key[0], 'exchange': key[1],
+        'side': normalizedSide, 'quantity': quantity, 'price': price,
+        'charges': charges, 'executed_at': timestamp,
+      });
+      await txn.insert('ledger_transactions', {
+        'id': transactionId.trim(), 'source_trade_id': reference,
+        'basket_id': basketId, 'symbol': key[0], 'exchange': key[1],
+        'side': normalizedSide, 'quantity': quantity, 'price': price,
+        'charges': charges, 'executed_at': timestamp, 'source': 'REBALANCE_FILL',
+      });
+      final cashAmount = normalizedSide == 'BUY'
+          ? -(quantity * price + charges) : quantity * price - charges;
+      await txn.insert('wallet_entries', {
+        'id': 'CASH-\${transactionId.trim()}',
+        'source_trade_id': reference, 'entry_type': normalizedSide,
+        'amount': cashAmount, 'effective_at': timestamp,
+        'note': 'Broker-confirmed rebalance fill $planId',
+      });
+      var complete = true;
+      final allLines = await txn.query('rebalance_plan_lines', where: 'plan_id = ?', whereArgs: [planId]);
+      for (final candidate in allLines) {
+        for (final fillSide in ['BUY', 'SELL']) {
+          final expected = (candidate[fillSide == 'BUY' ? 'proposed_buy' : 'proposed_sell'] as num).toInt();
+          final sumRows = await txn.rawQuery(
+            '''SELECT COALESCE(SUM(quantity), 0) AS filled
+               FROM rebalance_plan_fills
+               WHERE plan_id = ? AND symbol = ? AND exchange = ? AND side = ?''',
+            [planId, candidate['symbol'], candidate['exchange'], fillSide],
+          );
+          if ((sumRows.first['filled'] as num).toInt() != expected) complete = false;
+        }
+      }
+      await txn.update('rebalance_plans',
+          {'status': complete ? 'EXECUTED' : 'PARTIAL'},
+          where: 'id = ?', whereArgs: [planId]);
+      await _assertAllocationInvariant(txn, key[0], key[1]);
+      return true;
+    });
+  }
+
+  Future<List<Map<String, Object?>>> rebalancePlanFills(String planId) async {
+    final db = await database;
+    return db.query('rebalance_plan_fills',
+        where: 'plan_id = ?', whereArgs: [planId],
+        orderBy: 'executed_at, transaction_id');
   }
 
   /// Reassigns shares between independent basket ledgers. The transfer is

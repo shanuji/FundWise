@@ -297,10 +297,12 @@ class _RebalancePageState extends State<RebalancePage> {
           };
         }).toList(),
       );
+      final savedPlans = await _ledger.rebalancePlans(basketId);
       if (!mounted) return;
       setState(() {
         _loading = false;
         _savedPlanId = planId;
+        _savedPlans = savedPlans;
         _note = 'Proposal saved locally. Holdings and cash are unchanged; record broker-confirmed fills separately.';
       });
     } catch (e) {

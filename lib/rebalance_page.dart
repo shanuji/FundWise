@@ -30,6 +30,7 @@ class _RebalancePageState extends State<RebalancePage> {
   List<Map<String, Object?>> _baskets = [];
   List<Map<String, Object?>> _targets = [];
   List<Map<String, Object?>> _holdings = [];
+  List<Map<String, Object?>> _savedPlans = [];
   String? _basketId;
   RebalanceMode _mode = RebalanceMode.full;
   bool _showShares = false;
@@ -79,6 +80,7 @@ class _RebalancePageState extends State<RebalancePage> {
   Future<void> _loadBasket(String id) async {
     final targets = await _ledger.basketTargets(id);
     final holdings = await _ledger.basketHoldings(id);
+    final savedPlans = await _ledger.rebalancePlans(id);
     final symbols = <String>{
       ...targets.map(_rowKey),
       ...holdings.map(_rowKey),
@@ -95,6 +97,7 @@ class _RebalancePageState extends State<RebalancePage> {
     setState(() {
       _targets = targets;
       _holdings = holdings;
+      _savedPlans = savedPlans;
       _plan = null;
       _savedPlanId = null;
       _error = null;
@@ -308,6 +311,87 @@ class _RebalancePageState extends State<RebalancePage> {
     }
   }
 
+
+  Future<void> _recordPlanFill(
+    Map<String, Object?> plan,
+    Map<String, Object?> line,
+    String side,
+  ) async {
+    final quantity = TextEditingController();
+    final price = TextEditingController(text: (line['reference_price'] as num).toStringAsFixed(2));
+    final charges = TextEditingController(text: '0');
+    final reference = TextEditingController();
+    final allowed = (line[side == 'BUY' ? 'proposed_buy' : 'proposed_sell'] as num).toInt();
+    final result = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Record broker-confirmed $side'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('${line['symbol']} · ${line['exchange']}  |  Up to $allowed shares'),
+            const SizedBox(height: 12),
+            TextField(controller: quantity, keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Filled quantity')),
+            TextField(controller: price, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Average execution price (₹)')),
+            TextField(controller: charges, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Brokerage + taxes (₹)')),
+            TextField(controller: reference,
+              decoration: const InputDecoration(labelText: 'Unique broker trade/order reference')),
+            const SizedBox(height: 8),
+            const Text('Enter only an executed fill from your broker. This does not place an order.',
+              style: TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, {
+            'quantity': quantity.text.trim(), 'price': price.text.trim(),
+            'charges': charges.text.trim(), 'reference': reference.text.trim(),
+          }), child: const Text('Save fill')),
+        ],
+      ),
+    );
+    quantity.dispose();
+    price.dispose();
+    charges.dispose();
+    reference.dispose();
+    if (result == null) return;
+    final qty = int.tryParse(result['quantity'] ?? '');
+    final fillPrice = double.tryParse(result['price'] ?? '');
+    final fillCharges = double.tryParse(result['charges'] ?? '');
+    final sourceRef = result['reference'] ?? '';
+    if (qty == null || fillPrice == null || fillCharges == null || sourceRef.isEmpty) {
+      setState(() => _error = 'Enter a whole-share quantity, valid price, charges and broker reference.');
+      return;
+    }
+    setState(() { _loading = true; _error = null; });
+    try {
+      final txId = 'RBF-${DateTime.now().microsecondsSinceEpoch}';
+      await _ledger.recordRebalanceFill(
+        transactionId: txId,
+        sourceTradeId: sourceRef,
+        planId: plan['id'] as String,
+        symbol: line['symbol'] as String,
+        exchange: line['exchange'] as String,
+        side: side,
+        quantity: qty,
+        price: fillPrice,
+        charges: fillCharges,
+        executedAt: DateTime.now(),
+      );
+      await _loadBasket(_basketId!);
+      if (mounted) setState(() {
+        _loading = false;
+        _note = 'Broker-confirmed $side fill saved. Holdings, transaction history and wallet cash were updated.';
+      });
+    } catch (e) {
+      if (mounted) setState(() { _loading = false; _error = 'Could not record fill: $e'; });
+    }
+  }
+
+  Future<List<Map<String, Object?>>> _planLines(String planId) =>
+      _ledger.rebalancePlanLines(planId);
 
   int? _targetQuantity(Map<String, Object?> row) {
     var total = double.tryParse(_cash.text.trim()) ?? 0;
@@ -563,6 +647,57 @@ class _RebalancePageState extends State<RebalancePage> {
                 label: const Text('Calculate'),
               )),
             ]),
+          ],
+          if (_savedPlans.isNotEmpty) ...[
+            const SizedBox(height: 20),
+            const Text('SAVED PROPOSALS & EXECUTION', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: _navy)),
+            const SizedBox(height: 8),
+            ..._savedPlans.map((saved) => FutureBuilder<List<Map<String, Object?>>>(
+              future: _planLines(saved['id'] as String),
+              builder: (context, snapshot) {
+                final lines = snapshot.data ?? const <Map<String, Object?>>[];
+                final status = saved['status'] as String;
+                return Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        Expanded(child: Text(saved['id'] as String, style: const TextStyle(fontWeight: FontWeight.w800, color: _navy))),
+                        Text(status, style: TextStyle(fontWeight: FontWeight.w900,
+                          color: status == 'EXECUTED' ? _green : status == 'CANCELLED' ? _red : _blue)),
+                      ]),
+                      Text('${saved['mode']} · Created ${saved['created_at']}',
+                        style: const TextStyle(fontSize: 10, color: Color(0xFF58738B))),
+                      if (snapshot.connectionState == ConnectionState.waiting)
+                        const LinearProgressIndicator()
+                      else
+                        ...lines.map((line) {
+                          final buys = (line['proposed_buy'] as num).toInt();
+                          final sells = (line['proposed_sell'] as num).toInt();
+                          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            const Divider(height: 18),
+                            Text('${line['company_name']} · ${line['symbol']} (${line['exchange']})',
+                              style: const TextStyle(fontWeight: FontWeight.w700)),
+                            Text('BUY $buys  |  SELL $sells  |  Ref ₹${(line['reference_price'] as num).toStringAsFixed(2)}',
+                              style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+                            if (status == 'PROPOSED' || status == 'APPROVED' || status == 'PARTIAL')
+                              Wrap(spacing: 8, children: [
+                                if (buys > 0) TextButton.icon(
+                                  onPressed: _loading ? null : () => _recordPlanFill(saved, line, 'BUY'),
+                                  icon: const Icon(Icons.add_circle_outline, color: _green),
+                                  label: const Text('Record BUY fill')),
+                                if (sells > 0) TextButton.icon(
+                                  onPressed: _loading ? null : () => _recordPlanFill(saved, line, 'SELL'),
+                                  icon: const Icon(Icons.remove_circle_outline, color: _red),
+                                  label: const Text('Record SELL fill')),
+                              ]),
+                          ]);
+                        }),
+                    ]),
+                  ),
+                );
+              },
+            )),
           ],
           if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_error!, style: const TextStyle(color: _red))),
           if (_note != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_note!, style: const TextStyle(color: Color(0xFF58738B), fontSize: 12))),

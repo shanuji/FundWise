@@ -49,8 +49,22 @@ class RebalancePlan {
 }
 
 /// Produces a proposal only. It never places orders or changes the ledger.
+/// All maps accept EXCHANGE::SYMBOL keys. Bare symbols remain supported as
+/// a backwards-compatible NSE-only shorthand.
 class RebalanceEngine {
   const RebalanceEngine();
+
+  static String keyFor(String exchange, String symbol) =>
+      '${exchange.trim().toUpperCase()}::${symbol.trim().toUpperCase()}';
+
+  String _mapKey(String key) {
+    final parts = key.split('::');
+    if (parts.length == 2) return keyFor(parts[0], parts[1]);
+    return keyFor('NSE', key);
+  }
+
+  double? _price(Map<String, double> prices, String key, String symbol) =>
+      prices[key] ?? prices[symbol];
 
   RebalancePlan calculate({
     required List<BasketConstituent> targets,
@@ -76,33 +90,46 @@ class RebalanceEngine {
     final seen = <String>{};
     var holdingsValue = 0.0;
     final quantities = <String, int>{};
-    final priceBySymbol = <String, double>{};
+    final priceByKey = <String, double>{};
+    final symbolByKey = <String, String>{};
+    final exchangeByKey = <String, String>{};
 
-    // Include every current holding, even if it has since been removed from
-    // the target. Full rebalance can sell it; buy-only keeps it visible as drift.
     for (final entry in currentQuantities.entries) {
-      final symbol = entry.key.trim().toUpperCase();
-      final price = prices[symbol];
+      final key = _mapKey(entry.key);
+      final parts = key.split('::');
+      final exchange = parts[0];
+      final symbol = parts[1];
+      final price = _price(prices, key, symbol);
       if (symbol.isEmpty || entry.value < 0 ||
           price == null || !price.isFinite || price <= 0) {
-        throw ArgumentError('Invalid price or holding for $symbol.');
+        throw ArgumentError('Invalid price or holding for $key.');
       }
-      quantities[symbol] = entry.value;
-      priceBySymbol[symbol] = price;
+      if (quantities.containsKey(key)) {
+        throw ArgumentError('Duplicate holding key: $key.');
+      }
+      quantities[key] = entry.value;
+      priceByKey[key] = price;
+      symbolByKey[key] = symbol;
+      exchangeByKey[key] = exchange;
       holdingsValue += entry.value * price;
     }
 
     for (final item in targets) {
       final symbol = item.symbol.trim().toUpperCase();
-      final price = prices[symbol];
-      if (symbol.isEmpty || !seen.add(symbol)) {
-        throw ArgumentError('Target symbols must be unique and non-empty.');
+      final exchange = item.exchange.trim().toUpperCase();
+      final key = keyFor(exchange, symbol);
+      final price = _price(prices, key, symbol);
+      if (symbol.isEmpty || (exchange != 'NSE' && exchange != 'BSE') ||
+          !seen.add(key)) {
+        throw ArgumentError('Target exchange/symbol pairs must be unique and valid.');
       }
       if (price == null || !price.isFinite || price <= 0) {
-        throw ArgumentError('A valid price is required for $symbol.');
+        throw ArgumentError('A valid price is required for $key.');
       }
-      quantities.putIfAbsent(symbol, () => 0);
-      priceBySymbol[symbol] = price;
+      quantities.putIfAbsent(key, () => 0);
+      priceByKey[key] = price;
+      symbolByKey[key] = symbol;
+      exchangeByKey[key] = exchange;
     }
 
     final targetPortfolioValue = holdingsValue + additionalCash;
@@ -111,7 +138,7 @@ class RebalanceEngine {
     }
     final targetValues = <String, double>{
       for (final item in targets)
-        item.symbol.trim().toUpperCase():
+        keyFor(item.exchange, item.symbol):
             targetPortfolioValue * item.targetWeight / totalWeight,
     };
 
@@ -119,32 +146,28 @@ class RebalanceEngine {
     final sellQuantities = <String, int>{};
     if (mode == RebalanceMode.full) {
       for (final entry in quantities.entries.toList()) {
-        final symbol = entry.key;
-        final targetValue = targetValues[symbol] ?? 0;
-        final targetQty = (targetValue / priceBySymbol[symbol]!).floor();
+        final key = entry.key;
+        final targetValue = targetValues[key] ?? 0;
+        final targetQty = (targetValue / priceByKey[key]!).floor();
         final sellQty = (entry.value - targetQty).clamp(0, entry.value);
         if (sellQty > 0) {
-          sellQuantities[symbol] = sellQty;
-          quantities[symbol] = entry.value - sellQty;
-          sellProceeds += sellQty * priceBySymbol[symbol]!;
+          sellQuantities[key] = sellQty;
+          quantities[key] = entry.value - sellQty;
+          sellProceeds += sellQty * priceByKey[key]!;
         }
       }
     }
 
-    final cashAvailable = additionalCash + sellProceeds;
-    var cash = cashAvailable;
+    var cash = additionalCash + sellProceeds;
     var buyValue = 0.0;
 
-    double objective({String? incrementSymbol, double? remainingCash}) {
-      final cashValue = remainingCash ?? cash;
-      final normalizedCash = cashValue / targetPortfolioValue;
+    double objective({String? incrementKey, double? remainingCash}) {
+      final normalizedCash = (remainingCash ?? cash) / targetPortfolioValue;
       var error = normalizedCash * normalizedCash;
       for (final entry in quantities.entries) {
-        final symbol = entry.key;
-        final quantity = entry.value +
-            (symbol == incrementSymbol ? 1 : 0);
-        final delta =
-            quantity * priceBySymbol[symbol]! - (targetValues[symbol] ?? 0);
+        final quantity = entry.value + (entry.key == incrementKey ? 1 : 0);
+        final delta = quantity * priceByKey[entry.key]! -
+            (targetValues[entry.key] ?? 0);
         final normalized = delta / targetPortfolioValue;
         error += normalized * normalized;
       }
@@ -154,24 +177,24 @@ class RebalanceEngine {
     var currentError = objective();
     var iterations = 0;
     while (iterations < 100000) {
-      String? bestSymbol;
+      String? bestKey;
       var bestError = currentError;
       for (final item in targets) {
-        final symbol = item.symbol.toUpperCase();
-        final price = priceBySymbol[symbol]!;
+        final key = keyFor(item.exchange, item.symbol);
+        final price = priceByKey[key]!;
         if (price > cash + 0.000001) continue;
         final candidate = objective(
-          incrementSymbol: symbol,
+          incrementKey: key,
           remainingCash: cash - price,
         );
         if (candidate < bestError - 1e-12) {
           bestError = candidate;
-          bestSymbol = symbol;
+          bestKey = key;
         }
       }
-      if (bestSymbol == null) break;
-      final price = priceBySymbol[bestSymbol]!;
-      quantities[bestSymbol] = quantities[bestSymbol]! + 1;
+      if (bestKey == null) break;
+      final price = priceByKey[bestKey]!;
+      quantities[bestKey] = quantities[bestKey]! + 1;
       cash -= price;
       buyValue += price;
       currentError = bestError;
@@ -179,42 +202,41 @@ class RebalanceEngine {
     }
 
     final lines = targets.map((item) {
-      final symbol = item.symbol.toUpperCase();
-      final current = currentQuantities[symbol] ?? 0;
-      final sell = sellQuantities[symbol] ?? 0;
-      final projected = quantities[symbol]!;
+      final key = keyFor(item.exchange, item.symbol);
+      final current = quantitiesFromInput(currentQuantities, key);
+      final sell = sellQuantities[key] ?? 0;
+      final projected = quantities[key]!;
       final bought = projected - (current - sell);
       return RebalanceLine(
         constituent: item,
         currentQuantity: current,
-        targetValue: targetValues[symbol]!,
+        targetValue: targetValues[key]!,
         proposedBuy: bought,
         proposedSell: sell,
         projectedQuantity: projected,
-        projectedValue: projected * priceBySymbol[symbol]!,
+        projectedValue: projected * priceByKey[key]!,
       );
     }).toList();
 
-    // Keep removed constituents visible in the proposal. In full mode these
-    // appear as explicit liquidation rows; in buy-only mode they remain as
-    // off-target holdings rather than disappearing from the preview.
     for (final entry in currentQuantities.entries) {
-      final symbol = entry.key.trim().toUpperCase();
-      if (seen.contains(symbol)) continue;
-      final sell = sellQuantities[symbol] ?? 0;
-      final projected = quantities[symbol]!;
+      final key = _mapKey(entry.key);
+      if (seen.contains(key)) continue;
+      final parts = key.split('::');
+      final sell = sellQuantities[key] ?? 0;
+      final projected = quantities[key]!;
       lines.add(RebalanceLine(
         constituent: BasketConstituent(
-          symbol: symbol,
-          name: symbol,
+          symbol: parts[1],
+          name: parts[1],
           targetWeight: 0,
+          exchange: parts[0],
         ),
         currentQuantity: entry.value,
         targetValue: 0,
         proposedBuy: 0,
         proposedSell: sell,
         projectedQuantity: projected,
-        projectedValue: projected * priceBySymbol[symbol]!,
+        projectedValue: projected * priceByKey[key]!,
       ));
     }
 
@@ -227,5 +249,11 @@ class RebalanceEngine {
       cashRemaining: cash < 0.005 ? 0 : cash,
       lines: lines,
     );
+  }
+
+  int quantitiesFromInput(Map<String, int> input, String key) {
+    if (input.containsKey(key)) return input[key]!;
+    final symbol = key.split('::').last;
+    return input[symbol] ?? 0;
   }
 }

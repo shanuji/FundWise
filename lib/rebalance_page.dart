@@ -392,8 +392,13 @@ class _RebalancePageState extends State<RebalancePage> {
     }
   }
 
-  Future<List<Map<String, Object?>>> _planLines(String planId) =>
-      _ledger.rebalancePlanLines(planId);
+  Future<Map<String, Object?>> _planSnapshot(String planId) async {
+    final results = await Future.wait([
+      _ledger.rebalancePlanLines(planId),
+      _ledger.rebalancePlanFills(planId),
+    ]);
+    return {'lines': results[0], 'fills': results[1]};
+  }
 
   int? _targetQuantity(Map<String, Object?> row) {
     var total = double.tryParse(_cash.text.trim()) ?? 0;
@@ -654,10 +659,12 @@ class _RebalancePageState extends State<RebalancePage> {
             const SizedBox(height: 20),
             const Text('SAVED PROPOSALS & EXECUTION', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: _navy)),
             const SizedBox(height: 8),
-            ..._savedPlans.map((saved) => FutureBuilder<List<Map<String, Object?>>>(
-              future: _planLines(saved['id'] as String),
+            ..._savedPlans.map((saved) => FutureBuilder<Map<String, Object?>>(
+              future: _planSnapshot(saved['id'] as String),
               builder: (context, snapshot) {
-                final lines = snapshot.data ?? const <Map<String, Object?>>[];
+                final details = snapshot.data ?? const <String, Object?>{};
+                final lines = (details['lines'] as List<Map<String, Object?>>?) ?? const <Map<String, Object?>>[];
+                final fills = (details['fills'] as List<Map<String, Object?>>?) ?? const <Map<String, Object?>>[];
                 final status = saved['status'] as String;
                 return Card(
                   child: Padding(
@@ -680,8 +687,21 @@ class _RebalancePageState extends State<RebalancePage> {
                             const Divider(height: 18),
                             Text('${line['company_name']} · ${line['symbol']} (${line['exchange']})',
                               style: const TextStyle(fontWeight: FontWeight.w700)),
-                            Text('BUY $buys  |  SELL $sells  |  Ref ₹${(line['reference_price'] as num).toStringAsFixed(2)}',
-                              style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+                            Builder(builder: (context) {
+                              final matching = fills.where((fill) =>
+                                fill['symbol'] == line['symbol'] &&
+                                fill['exchange'] == line['exchange']).toList();
+                              final bought = matching.where((fill) => fill['side'] == 'BUY')
+                                .fold<int>(0, (sum, fill) => sum + (fill['quantity'] as num).toInt());
+                              final sold = matching.where((fill) => fill['side'] == 'SELL')
+                                .fold<int>(0, (sum, fill) => sum + (fill['quantity'] as num).toInt());
+                              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text('BUY $buys  |  SELL $sells  |  Ref ₹${(line['reference_price'] as num).toStringAsFixed(2)}',
+                                  style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+                                Text('Filled: BUY $bought/$buys · SELL $sold/$sells  |  Remaining: BUY ${buys - bought} · SELL ${sells - sold}',
+                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF126A91))),
+                              ]);
+                            }),
                             if (status == 'PROPOSED' || status == 'APPROVED' || status == 'PARTIAL')
                               Wrap(spacing: 8, children: [
                                 if (buys > 0) TextButton.icon(
@@ -695,6 +715,17 @@ class _RebalancePageState extends State<RebalancePage> {
                               ]),
                           ]);
                         }),
+                      if (fills.isNotEmpty) ...[
+                        const Divider(height: 20),
+                        const Text('RECORDED BROKER FILLS', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: _navy, letterSpacing: 0.8)),
+                        ...fills.map((fill) => Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            '${fill['side']} ${fill['quantity']} · ${fill['symbol']} (${fill['exchange']}) @ ₹${(fill['price'] as num).toStringAsFixed(2)} · charges ₹${(fill['charges'] as num).toStringAsFixed(2)} · ${fill['source_trade_id']}',
+                            style: const TextStyle(fontSize: 10, color: Color(0xFF58738B)),
+                          ),
+                        )),
+                      ],
                     ]),
                   ),
                 );

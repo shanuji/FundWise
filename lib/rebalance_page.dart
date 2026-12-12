@@ -96,6 +96,17 @@ class _RebalancePageState extends State<RebalancePage> {
   }
 
   Future<void> _refreshQuotes() async {
+    final exchanges = <String>{
+      ..._targets.map((row) => ((row['exchange'] as String?) ?? 'NSE').trim().toUpperCase()),
+      ..._holdings.map((row) => ((row['exchange'] as String?) ?? 'NSE').trim().toUpperCase()),
+    };
+    if (exchanges.any((exchange) => exchange != 'NSE')) {
+      setState(() {
+        _error = null;
+        _note = 'Automatic refresh is paused because this basket contains BSE holdings or targets. Enter verified BSE prices manually; NSE quotes must not be applied to BSE listings.';
+      });
+      return;
+    }
     final symbols = _prices.keys.toList();
     if (symbols.isEmpty) return;
     setState(() { _loading = true; _error = null; _note = 'Fetching unofficial NSE quotes…'; });
@@ -199,6 +210,15 @@ class _RebalancePageState extends State<RebalancePage> {
 
   void _calculate() {
     try {
+      final exchangeBySymbol = <String, String>{};
+      for (final row in [..._targets, ..._holdings]) {
+        final symbol = (row['symbol'] as String).trim().toUpperCase();
+        final exchange = ((row['exchange'] as String?) ?? 'NSE').trim().toUpperCase();
+        final previous = exchangeBySymbol.putIfAbsent(symbol, () => exchange);
+        if (previous != exchange) {
+          throw StateError('This basket contains $symbol on both $previous and $exchange. Rebalance needs exchange-specific price and quantity keys; these listings must not be combined.');
+        }
+      }
       final targetLines = _targets.map((row) => BasketConstituent(
         symbol: row['symbol'] as String,
         name: row['company_name'] as String,

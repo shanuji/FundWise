@@ -60,6 +60,42 @@ void main() {
     expect(plan.lines.last.projectedQuantity, 0);
   });
 
+  test('keeps identical NSE and BSE tickers as separate holdings', () {
+    final plan = engine.calculate(
+      targets: const [
+        BasketConstituent(symbol: 'ABC', name: 'ABC NSE', targetWeight: 50, exchange: 'NSE'),
+        BasketConstituent(symbol: 'ABC', name: 'ABC BSE', targetWeight: 50, exchange: 'BSE'),
+      ],
+      currentQuantities: const {'NSE::ABC': 10, 'BSE::ABC': 0},
+      prices: const {'NSE::ABC': 100.0, 'BSE::ABC': 200.0},
+      additionalCash: 0,
+      mode: RebalanceMode.full,
+    );
+
+    expect(plan.startingHoldingsValue, 1000);
+    expect(plan.lines[0].constituent.exchange, 'NSE');
+    expect(plan.lines[1].constituent.exchange, 'BSE');
+    expect(plan.lines[0].proposedSell, 5);
+    expect(plan.lines[1].proposedBuy, 2);
+    expect(plan.lines[0].projectedValue, 500);
+    expect(plan.lines[1].projectedValue, 400);
+  });
+
+  test('requires a separate BSE price instead of reusing bare NSE symbol', () {
+    expect(
+      () => engine.calculate(
+        targets: const [
+          BasketConstituent(symbol: 'ABC', name: 'ABC BSE', targetWeight: 100, exchange: 'BSE'),
+        ],
+        currentQuantities: const {},
+        prices: const {'ABC': 100.0},
+        additionalCash: 1000,
+        mode: RebalanceMode.full,
+      ),
+      throwsArgumentError,
+    );
+  });
+
   test('rejects a budget below zero and invalid target weights', () {
     expect(
       () => engine.calculate(

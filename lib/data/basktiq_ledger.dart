@@ -705,12 +705,6 @@ class BasktIqLedger {
           throw StateError('One broker trade row matches more than one saved rebalance fill: $brokerReference.');
         }
         final trade = trades[index];
-        final sameExecution = true; // Candidate selection already verified all execution fields.
-        if (!sameExecution) {
-          throw StateError(
-            'Broker trade $brokerReference does not match the saved rebalance fill details. Review the contract note; no holdings were changed.',
-          );
-        }
         reconciledFillTransactions[fill['transaction_id'] as String] =
             trade['transaction_id'] as String;
       }

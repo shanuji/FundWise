@@ -327,6 +327,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
         ledgerTrades.add({
           'transaction_id': 'HIST-$basketId-${i.toString().padLeft(8, '0')}',
           'source_trade_id': ref,
+          'broker_trade_id': trade.tradeId.trim(),
           'symbol': symbol,
           'exchange': exchange,
           'side': trade.side,

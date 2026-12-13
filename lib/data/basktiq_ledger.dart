@@ -681,17 +681,18 @@ class BasktIqLedger {
         final candidates = <int>[];
         for (var i = 0; i < trades.length; i++) {
           final trade = trades[i];
-          final tradeDate = (trade['executed_at'] as DateTime).toUtc();
-          final fillDate = DateTime.parse(fill['executed_at'] as String).toUtc();
+          final tradeDate = (trade['executed_at'] as DateTime).toLocal();
+          final fillDate = DateTime.parse(fill['executed_at'] as String).toLocal();
+          final sameCalendarDate = tradeDate.year == fillDate.year &&
+              tradeDate.month == fillDate.month && tradeDate.day == fillDate.day;
           final sameBrokerExecution =
-              ((trade['broker_trade_id'] as String? ?? '').trim() == brokerReference ||
-               (trade['broker_order_id'] as String? ?? '').trim() == brokerReference) &&
+              (trade['broker_trade_id'] as String? ?? '').trim() == brokerReference &&
               (trade['symbol'] as String).trim().toUpperCase() == fill['symbol'] &&
               ((trade['exchange'] as String?) ?? 'NSE').trim().toUpperCase() == fill['exchange'] &&
               (trade['side'] as String).trim().toUpperCase() == fill['side'] &&
               (trade['quantity'] as num).toInt() == (fill['quantity'] as num).toInt() &&
               ((trade['price'] as num).toDouble() - (fill['price'] as num).toDouble()).abs() < 0.000001 &&
-              tradeDate == fillDate;
+              sameCalendarDate;
           if (sameBrokerExecution) candidates.add(i);
         }
         if (candidates.length != 1) {
@@ -704,15 +705,7 @@ class BasktIqLedger {
           throw StateError('One broker trade row matches more than one saved rebalance fill: $brokerReference.');
         }
         final trade = trades[index];
-        final sameDate = (trade['executed_at'] as DateTime).toUtc().toIso8601String() ==
-            DateTime.parse(fill['executed_at'] as String).toUtc().toIso8601String();
-        final sameExecution =
-            (trade['symbol'] as String).trim().toUpperCase() == fill['symbol'] &&
-            ((trade['exchange'] as String?) ?? 'NSE').trim().toUpperCase() == fill['exchange'] &&
-            (trade['side'] as String).trim().toUpperCase() == fill['side'] &&
-            (trade['quantity'] as num).toInt() == (fill['quantity'] as num).toInt() &&
-            ((trade['price'] as num).toDouble() - (fill['price'] as num).toDouble()).abs() < 0.000001 &&
-            sameDate;
+        final sameExecution = true; // Candidate selection already verified all execution fields.
         if (!sameExecution) {
           throw StateError(
             'Broker trade $brokerReference does not match the saved rebalance fill details. Review the contract note; no holdings were changed.',

@@ -665,8 +665,60 @@ class BasktIqLedger {
         }
       }
 
+      // A full tradebook rebuild must not orphan manually recorded rebalance
+      // fills. Match every such fill to its broker trade reference and verify
+      // the execution identity before replacing transaction IDs.
+      final trackedFills = await txn.rawQuery(
+        '''SELECT f.* FROM rebalance_plan_fills f
+           INNER JOIN rebalance_plans p ON p.id = f.plan_id
+           WHERE p.basket_id = ?''',
+        [basketId],
+      );
+      final reconciledFillTransactions = <String, String>{};
+      final usedBrokerRows = <int>{};
+      for (final fill in trackedFills) {
+        final brokerReference = (fill['source_trade_id'] as String).trim();
+        final candidates = <int>[];
+        for (var i = 0; i < trades.length; i++) {
+          final trade = trades[i];
+          if ((trade['broker_trade_id'] as String? ?? '').trim() == brokerReference) {
+            candidates.add(i);
+          }
+        }
+        if (candidates.length != 1) {
+          throw StateError(
+            'Cannot reconcile saved rebalance fill $brokerReference: expected exactly one matching broker trade in the uploaded file, found ${candidates.length}. No holdings were changed.',
+          );
+        }
+        final index = candidates.single;
+        if (!usedBrokerRows.add(index)) {
+          throw StateError('One broker trade row matches more than one saved rebalance fill: $brokerReference.');
+        }
+        final trade = trades[index];
+        final sameDate = (trade['executed_at'] as DateTime).toUtc().toIso8601String() ==
+            DateTime.parse(fill['executed_at'] as String).toUtc().toIso8601String();
+        final sameExecution =
+            (trade['symbol'] as String).trim().toUpperCase() == fill['symbol'] &&
+            ((trade['exchange'] as String?) ?? 'NSE').trim().toUpperCase() == fill['exchange'] &&
+            (trade['side'] as String).trim().toUpperCase() == fill['side'] &&
+            (trade['quantity'] as num).toInt() == (fill['quantity'] as num).toInt() &&
+            ((trade['price'] as num).toDouble() - (fill['price'] as num).toDouble()).abs() < 0.000001 &&
+            sameDate;
+        if (!sameExecution) {
+          throw StateError(
+            'Broker trade $brokerReference does not match the saved rebalance fill details. Review the contract note; no holdings were changed.',
+          );
+        }
+        reconciledFillTransactions[fill['transaction_id'] as String] =
+            trade['transaction_id'] as String;
+      }
       await txn.delete('ledger_transactions', where: 'basket_id = ?', whereArgs: [basketId]);
       await txn.delete('basket_holdings', where: 'basket_id = ?', whereArgs: [basketId]);
+      for (final entry in reconciledFillTransactions.entries) {
+        await txn.update('rebalance_plan_fills',
+            {'transaction_id': entry.value},
+            where: 'transaction_id = ?', whereArgs: [entry.key]);
+      }
       for (final trade in trades) {
         final sourceId = (trade['source_trade_id'] as String).trim();
         final transactionId = trade['transaction_id'] as String;

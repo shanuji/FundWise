@@ -339,7 +339,7 @@ class _RebalancePageState extends State<RebalancePage> {
             TextField(controller: charges, keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: const InputDecoration(labelText: 'Brokerage + taxes (₹)')),
             TextField(controller: reference,
-              decoration: const InputDecoration(labelText: 'Unique broker trade/order reference')),
+              decoration: const InputDecoration(labelText: 'Unique broker trade reference (not order ID)')),
             const SizedBox(height: 8),
             const Text('Enter only an executed fill from your broker. This does not place an order.',
               style: TextStyle(fontSize: 11, color: Color(0xFF58738B))),

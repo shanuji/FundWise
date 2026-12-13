@@ -292,6 +292,8 @@ class _PortfolioPageState extends State<PortfolioPage> {
               Text('FIFO realised P&L estimate: ₹${importedRealisedPnl.toStringAsFixed(2)}'),
               const SizedBox(height: 10),
               const Text('Use the full tradebook from the first acquisition date, not a one-day contract note. Other baskets and shared cash remain unchanged.'),
+              const SizedBox(height: 8),
+              const Text('If this basket has manually recorded rebalance fills, every one must match a unique broker trade ID, exchange, symbol, side, quantity, price and trade date in this file. Missing or mismatched fills will stop the rebuild without changing holdings.', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF9B5B20))),
             ],
           ),
           actions: [

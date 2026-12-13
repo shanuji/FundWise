@@ -681,9 +681,17 @@ class BasktIqLedger {
         final candidates = <int>[];
         for (var i = 0; i < trades.length; i++) {
           final trade = trades[i];
-          if ((trade['broker_trade_id'] as String? ?? '').trim() == brokerReference) {
-            candidates.add(i);
-          }
+          final tradeDate = (trade['executed_at'] as DateTime).toUtc();
+          final fillDate = DateTime.parse(fill['executed_at'] as String).toUtc();
+          final sameBrokerExecution =
+              (trade['broker_trade_id'] as String? ?? '').trim() == brokerReference &&
+              (trade['symbol'] as String).trim().toUpperCase() == fill['symbol'] &&
+              ((trade['exchange'] as String?) ?? 'NSE').trim().toUpperCase() == fill['exchange'] &&
+              (trade['side'] as String).trim().toUpperCase() == fill['side'] &&
+              (trade['quantity'] as num).toInt() == (fill['quantity'] as num).toInt() &&
+              ((trade['price'] as num).toDouble() - (fill['price'] as num).toDouble()).abs() < 0.000001 &&
+              tradeDate == fillDate;
+          if (sameBrokerExecution) candidates.add(i);
         }
         if (candidates.length != 1) {
           throw StateError(

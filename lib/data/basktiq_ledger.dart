@@ -684,7 +684,8 @@ class BasktIqLedger {
           final tradeDate = (trade['executed_at'] as DateTime).toUtc();
           final fillDate = DateTime.parse(fill['executed_at'] as String).toUtc();
           final sameBrokerExecution =
-              (trade['broker_trade_id'] as String? ?? '').trim() == brokerReference &&
+              ((trade['broker_trade_id'] as String? ?? '').trim() == brokerReference ||
+               (trade['broker_order_id'] as String? ?? '').trim() == brokerReference) &&
               (trade['symbol'] as String).trim().toUpperCase() == fill['symbol'] &&
               ((trade['exchange'] as String?) ?? 'NSE').trim().toUpperCase() == fill['exchange'] &&
               (trade['side'] as String).trim().toUpperCase() == fill['side'] &&

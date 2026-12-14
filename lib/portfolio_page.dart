@@ -315,7 +315,9 @@ class _PortfolioPageState extends State<PortfolioPage> {
         if (totalCharges == null) return;
         imported = imported.withTotalCharges(totalCharges);
       }
-      if (imported.positions.any((p) => p.netQuantity < -0.000001)) {
+      final isContractNotePdf = extension == 'pdf';
+      if (!isContractNotePdf &&
+          imported.positions.any((p) => p.netQuantity < -0.000001)) {
         throw const FormatException('Net short positions are not supported for long-only basket reconciliation. No data was changed.');
       }
       if (imported.trades.any((t) => t.quantity != t.quantity.roundToDouble())) {
@@ -336,7 +338,9 @@ class _PortfolioPageState extends State<PortfolioPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Replace all holdings and transaction history in "$basketName" with this complete tradebook?'),
+              Text(isContractNotePdf
+                  ? 'Add these single-day contract-note fills to "$basketName" and retain all existing holdings and history?'
+                  : 'Replace all holdings and transaction history in "$basketName" with this complete tradebook?'),
               const SizedBox(height: 12),
               Text('Period: $periodLabel'),
               Text('Trade fills: ${imported.trades.length}'),
@@ -344,7 +348,9 @@ class _PortfolioPageState extends State<PortfolioPage> {
               Text('Estimated charges included: ₹${importedCharges.toStringAsFixed(2)}'),
               Text('FIFO realised P&L estimate: ₹${importedRealisedPnl.toStringAsFixed(2)}'),
               const SizedBox(height: 10),
-              const Text('Use the full tradebook from the first acquisition date, not a one-day contract note. Other baskets and shared cash remain unchanged.'),
+              Text(isContractNotePdf
+                  ? 'This adds the contract-note trades only. Existing holdings, previous transactions, other baskets and shared cash are retained.'
+                  : 'Use the full tradebook from the first acquisition date, not a one-day contract note. Other baskets and shared cash remain unchanged.'),
               const SizedBox(height: 8),
               const Text('If this basket has manually recorded rebalance fills, every one must match a unique broker trade ID, exchange, symbol, side, quantity, price and trade date in this file. Missing or mismatched fills will stop the rebuild without changing holdings.', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF9B5B20))),
             ],
@@ -359,6 +365,14 @@ class _PortfolioPageState extends State<PortfolioPage> {
       // The parser already applies date/time ordering with source-row order as a stable tie-breaker.
       final trades = [...imported.trades];
       final simulated = <String, int>{};
+      if (isContractNotePdf) {
+        final existingHoldings = await _ledger.basketHoldings(basketId);
+        for (final holding in existingHoldings) {
+          final key = (holding['exchange']?.toString() ?? 'NSE').toUpperCase() +
+              '::' + holding['symbol'].toString().toUpperCase();
+          simulated[key] = (holding['quantity'] as num).toInt();
+        }
+      }
       for (final trade in trades) {
         final symbol = trade.symbol.toUpperCase();
         final exchange = trade.exchange.isEmpty ? 'NSE' : trade.exchange.toUpperCase();
@@ -404,6 +418,35 @@ class _PortfolioPageState extends State<PortfolioPage> {
         'company_name': position.symbol,
         'isin': position.isin.isEmpty ? null : position.isin,
       }).toList();
+
+      if (isContractNotePdf) {
+        // Daily contract notes are appended, never treated as a complete
+        // history replacement. If manually tracked plan fills exist, require
+        // the complete tradebook path so those fills can be reconciled safely.
+        final existingReconciliation = await _ledger
+            .previewTradebookReconciliation(basketId: basketId, trades: []);
+        if ((existingReconciliation['tracked_fills'] as int) > 0) {
+          throw StateError(
+            'This basket has saved rebalance fills. Import a complete CSV/XLSX tradebook instead so every saved fill can be reconciled before rebuilding.',
+          );
+        }
+        final importedCount = await _ledger.importHistoricalTrades(
+          basketId: basketId,
+          trades: ledgerTrades,
+        );
+        await _refresh();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Added $importedCount contract-note fills to $basketName. Existing history was retained.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+
       // Preflight all manually recorded rebalance fills before the atomic
       // rebuild. This is read-only; the transaction below repeats the same
       // checks while holding the database write transaction.

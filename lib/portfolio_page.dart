@@ -204,7 +204,6 @@ class _PortfolioPageState extends State<PortfolioPage> {
       final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['xlsx', 'csv', 'pdf'], withData: true);
       if (picked == null) return;
       final bytes = picked.files.single.bytes;
-      if (bytes == null) throw const FormatException('Could not read the selected Excel file.');
       final extension = picked.files.single.extension?.toLowerCase();
       late TradebookImport imported;
       if (extension == 'pdf') {
@@ -250,8 +249,14 @@ class _PortfolioPageState extends State<PortfolioPage> {
         final extractedText = await document.text;
         imported = TradebookImport.parseZerodhaContractNoteText(extractedText);
       } else if (extension == 'csv') {
+        if (bytes == null) {
+          throw const FormatException('Could not read the selected CSV file.');
+        }
         imported = TradebookImport.parseCsv(bytes);
       } else if (extension == 'xlsx') {
+        if (bytes == null) {
+          throw const FormatException('Could not read the selected Excel file.');
+        }
         imported = TradebookImport.parseXlsx(bytes);
       } else {
         throw const FormatException('Choose a CSV, Excel or Zerodha contract-note PDF.');

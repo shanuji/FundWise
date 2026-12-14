@@ -269,6 +269,14 @@ class TradebookImport {
             : 'No valid equity trades were found. ' + skipped.join(' '),
       );
     }
+    final orderedTrades = trades.asMap().entries.toList()
+      ..sort((a, b) {
+        final byTime = a.value.executionTime!.compareTo(b.value.executionTime!);
+        return byTime != 0 ? byTime : a.key.compareTo(b.key);
+      });
+    trades
+      ..clear()
+      ..addAll(orderedTrades.map((entry) => entry.value));
     return TradebookImport(
       trades: trades,
       positions: _buildPositions(trades),

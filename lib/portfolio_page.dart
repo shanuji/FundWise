@@ -333,7 +333,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
       final accepted = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('Review tradebook import'),
+          title: Text(isContractNotePdf ? 'Review contract note import' : 'Review tradebook import'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -344,15 +344,22 @@ class _PortfolioPageState extends State<PortfolioPage> {
               const SizedBox(height: 12),
               Text('Period: $periodLabel'),
               Text('Trade fills: ${imported.trades.length}'),
-              Text('Open positions: ${imported.positions.where((p) => p.netQuantity > 0).length}'),
+              if (!isContractNotePdf)
+                Text('Open positions: ${imported.positions.where((p) => p.netQuantity > 0).length}'),
               Text('Estimated charges included: ₹${importedCharges.toStringAsFixed(2)}'),
-              Text('FIFO realised P&L estimate: ₹${importedRealisedPnl.toStringAsFixed(2)}'),
+              if (!isContractNotePdf)
+                Text('FIFO realised P&L estimate: ₹${importedRealisedPnl.toStringAsFixed(2)}'),
               const SizedBox(height: 10),
               Text(isContractNotePdf
                   ? 'This adds the contract-note trades only. Existing holdings, previous transactions, other baskets and shared cash are retained.'
                   : 'Use the full tradebook from the first acquisition date, not a one-day contract note. Other baskets and shared cash remain unchanged.'),
               const SizedBox(height: 8),
-              const Text('If this basket has manually recorded rebalance fills, every one must match a unique broker trade ID, exchange, symbol, side, quantity, price and trade date in this file. Missing or mismatched fills will stop the rebuild without changing holdings.', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF9B5B20))),
+              Text(
+                isContractNotePdf
+                    ? 'Daily PDF imports are paused when this basket has saved rebalance fills. Use a complete CSV/XLSX tradebook to reconcile those executions safely.'
+                    : 'If this basket has manually recorded rebalance fills, every one must match a unique broker trade ID, exchange, symbol, side, quantity, price and trade date in this file. Missing or mismatched fills will stop the rebuild without changing holdings.',
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF9B5B20)),
+              ),
             ],
           ),
           actions: [

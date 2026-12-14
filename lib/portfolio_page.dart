@@ -403,9 +403,12 @@ class _PortfolioPageState extends State<PortfolioPage> {
           sourceRowIndex: i,
         );
         ledgerTrades.add({
-          'transaction_id': isContractNotePdf
-              ? 'CN-$basketId-${trade.tradeDate.toIso8601String().split('T').first}-$exchange-$symbol-${trade.tradeId}'
-              : 'HIST-$basketId-${i.toString().padLeft(8, '0')}',
+          'transaction_id': buildTradebookTransactionId(
+            basketId: basketId,
+            trade: trade,
+            sourceRowIndex: i,
+            singleDayContractNote: isContractNotePdf,
+          ),
           'source_trade_id': ref,
           'broker_trade_id': trade.tradeId.trim(),
           'symbol': symbol,

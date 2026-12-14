@@ -32,8 +32,8 @@ Default product decisions: independent holdings and cost basis per basket, one s
 - Backup/restore uses a local JSON envelope and is not encrypted. SQLite restore now validates schema-version-specific required tables, SQLite integrity and foreign-key consistency before replacing the live database. Schema version 5 adds the missing cash-reservation migration for databases upgraded from version 4. Database-level regression coverage, corporate actions, quote-provider verification and release-device QA remain required.
 
 ## Next implementation milestones
-1. Expand SQLite integration coverage for proposal persistence, partial fills, duplicate references, cancellation, tradebook relinking, unsafe-reset protection and migration/restore across schema versions. Basic migration and backup/restore integration tests now exist.
-2. Add an explicit pre-import reconciliation preview that lists matched, missing and conflicting broker fill references before the atomic rebuild.
-3. Improve quote timestamp/staleness presentation and verify provider coverage/terms.
-4. Add Zerodha contract-note PDF parsing and a guided exception-resolution workflow.
-5. Add corporate actions, encrypted backup and release-device QA.
+1. Build a guided import exception-resolution screen so users can correct or map skipped candidate rows instead of having to repair the source file externally.
+2. Improve quote timestamp/staleness presentation and verify provider coverage, terms, NSE/BSE symbol coverage and rate limits before describing quotes as live.
+3. Add corporate-action processing for splits, bonuses, rights issues, mergers and dividend cash events, with auditable ledger adjustments.
+4. Encrypt local backup files and add restore previews with basket counts, transaction counts and validation results before replacement.
+5. Complete release-device QA on Android, including fresh install, upgrade, offline use, CSV/XLSX import, password-protected PDF import, backup/restore and basket rebalance workflows.

@@ -549,7 +549,24 @@ class BasktIqLedger {
     return db.transaction((txn) async {
       final duplicate = await txn.query('ledger_transactions',
           where: 'source_trade_id = ?', whereArgs: [sourceTradeId]);
-      if (duplicate.isNotEmpty) return false;
+      if (duplicate.isNotEmpty) {
+        final existing = duplicate.single;
+        final sameTrade = existing['basket_id'] == basketId &&
+            existing['symbol'] == symbol.toUpperCase() &&
+            existing['exchange'] == exchange.toUpperCase() &&
+            existing['side'] == normalizedSide &&
+            existing['quantity'] == quantity &&
+            ((existing['price'] as num).toDouble() - price).abs() < 0.0000001 &&
+            ((existing['charges'] as num).toDouble() - charges).abs() < 0.0000001 &&
+            existing['executed_at'] ==
+                executedAt.toUtc().toIso8601String();
+        if (!sameTrade) {
+          throw StateError(
+            'Broker trade reference $sourceTradeId already exists with different trade details.',
+          );
+        }
+        return false;
+      }
       await _requireBasket(txn, basketId);
       await txn.insert('securities', {
         'symbol': symbol.toUpperCase(),

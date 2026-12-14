@@ -182,6 +182,119 @@ void main() {
     expect(transactions.single['id'], 'LOCAL-1');
   });
 
+  test('daily contract-note import appends atomically and is idempotent', () async {
+    await ledger.createBasket(
+      id: 'PDF-DAY',
+      name: 'Daily PDF basket',
+      targetsAreValid: false,
+    );
+    await ledger.recordOpeningHolding(
+      basketId: 'PDF-DAY',
+      symbol: 'ABC',
+      exchange: 'NSE',
+      companyName: 'ABC Limited',
+      quantity: 5,
+      averageCost: 100,
+      acquiredAt: now.subtract(const Duration(days: 1)),
+    );
+
+    final dailyTrades = <Map<String, Object?>>[
+      {
+        'transaction_id': 'PDF-LOCAL-1',
+        'source_trade_id': 'ZERODHA-PDF-SELL-1',
+        'symbol': 'ABC',
+        'exchange': 'NSE',
+        'side': 'SELL',
+        'quantity': 2,
+        'price': 110.0,
+        'charges': 1.0,
+        'executed_at': now,
+      },
+      {
+        'transaction_id': 'PDF-LOCAL-2',
+        'source_trade_id': 'ZERODHA-PDF-BUY-1',
+        'symbol': 'ABC',
+        'exchange': 'NSE',
+        'side': 'BUY',
+        'quantity': 3,
+        'price': 120.0,
+        'charges': 1.0,
+        'executed_at': now.add(const Duration(seconds: 1)),
+      },
+    ];
+
+    expect(
+      await ledger.importHistoricalTrades(
+        basketId: 'PDF-DAY',
+        trades: dailyTrades,
+      ),
+      2,
+    );
+    final holding = (await ledger.basketHoldings('PDF-DAY')).single;
+    expect(holding['quantity'], 6);
+    expect(
+      (holding['average_cost'] as num).toDouble(),
+      closeTo((300 + 361) / 6, 0.0001),
+    );
+
+    final repeated = dailyTrades.asMap().entries.map((entry) => {
+      ...entry.value,
+      'transaction_id': 'PDF-REPEAT-${entry.key}',
+    }).toList();
+    expect(
+      await ledger.importHistoricalTrades(
+        basketId: 'PDF-DAY',
+        trades: repeated,
+      ),
+      0,
+    );
+
+    await expectLater(
+      ledger.importHistoricalTrades(
+        basketId: 'PDF-DAY',
+        trades: [
+          {...dailyTrades.first, 'quantity': 3},
+        ],
+      ),
+      throwsA(isA<StateError>()),
+    );
+
+    final beforeFailedBatch = await ledger.basketTransactions('PDF-DAY');
+    await expectLater(
+      ledger.importHistoricalTrades(
+        basketId: 'PDF-DAY',
+        trades: [
+          {
+            'transaction_id': 'PDF-ROLLBACK-BUY',
+            'source_trade_id': 'ZERODHA-PDF-ROLLBACK-BUY',
+            'symbol': 'XYZ',
+            'exchange': 'NSE',
+            'side': 'BUY',
+            'quantity': 1,
+            'price': 50.0,
+            'charges': 0.0,
+            'executed_at': now,
+          },
+          {
+            'transaction_id': 'PDF-ROLLBACK-SELL',
+            'source_trade_id': 'ZERODHA-PDF-ROLLBACK-SELL',
+            'symbol': 'ABC',
+            'exchange': 'NSE',
+            'side': 'SELL',
+            'quantity': 99,
+            'price': 100.0,
+            'charges': 0.0,
+            'executed_at': now,
+          },
+        ],
+      ),
+      throwsA(isA<StateError>()),
+    );
+    expect(await ledger.basketHoldings('PDF-DAY'), hasLength(1));
+    expect((await ledger.basketHoldings('PDF-DAY')).single['quantity'], 6);
+    expect(await ledger.basketTransactions('PDF-DAY'), hasLength(beforeFailedBatch));
+  });
+
   test('tradebook reconciliation mismatch rolls back without changing holdings', () async {
     await ledger.createBasket(
       id: 'B2',

@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import 'rebalance_fill_reconciler.dart';
+
 /// Local, transactional ledger foundation for BasktIQ.
 ///
 /// Each basket owns an independent holding quantity and cost basis in
@@ -674,40 +676,10 @@ class BasktIqLedger {
            WHERE p.basket_id = ?''',
         [basketId],
       );
-      final reconciledFillTransactions = <String, String>{};
-      final usedBrokerRows = <int>{};
-      for (final fill in trackedFills) {
-        final brokerReference = (fill['source_trade_id'] as String).trim();
-        final candidates = <int>[];
-        for (var i = 0; i < trades.length; i++) {
-          final trade = trades[i];
-          final tradeDate = (trade['executed_at'] as DateTime).toLocal();
-          final fillDate = DateTime.parse(fill['executed_at'] as String).toLocal();
-          final sameCalendarDate = tradeDate.year == fillDate.year &&
-              tradeDate.month == fillDate.month && tradeDate.day == fillDate.day;
-          final sameBrokerExecution =
-              (trade['broker_trade_id'] as String? ?? '').trim() == brokerReference &&
-              (trade['symbol'] as String).trim().toUpperCase() == fill['symbol'] &&
-              ((trade['exchange'] as String?) ?? 'NSE').trim().toUpperCase() == fill['exchange'] &&
-              (trade['side'] as String).trim().toUpperCase() == fill['side'] &&
-              (trade['quantity'] as num).toInt() == (fill['quantity'] as num).toInt() &&
-              ((trade['price'] as num).toDouble() - (fill['price'] as num).toDouble()).abs() < 0.000001 &&
-              sameCalendarDate;
-          if (sameBrokerExecution) candidates.add(i);
-        }
-        if (candidates.length != 1) {
-          throw StateError(
-            'Cannot reconcile saved rebalance fill $brokerReference: expected exactly one matching broker trade in the uploaded file, found ${candidates.length}. No holdings were changed.',
-          );
-        }
-        final index = candidates.single;
-        if (!usedBrokerRows.add(index)) {
-          throw StateError('One broker trade row matches more than one saved rebalance fill: $brokerReference.');
-        }
-        final trade = trades[index];
-        reconciledFillTransactions[fill['transaction_id'] as String] =
-            trade['transaction_id'] as String;
-      }
+      final reconciledFillTransactions = RebalanceFillReconciler.reconcile(
+        trackedFills: trackedFills,
+        trades: trades,
+      );
       await txn.delete('ledger_transactions', where: 'basket_id = ?', whereArgs: [basketId]);
       await txn.delete('basket_holdings', where: 'basket_id = ?', whereArgs: [basketId]);
       for (final entry in reconciledFillTransactions.entries) {

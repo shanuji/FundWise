@@ -140,4 +140,95 @@ void main() {
         hasLength(1));
     expect(wallet, -102.0);
   });
+  test('tradebook reconciliation mismatch rolls back without changing holdings', () async {
+    await ledger.createBasket(
+      id: 'B2',
+      name: 'Reconciliation basket',
+      targetsAreValid: false,
+    );
+    await ledger.recordOpeningHolding(
+      basketId: 'B2',
+      symbol: 'RELIANCE',
+      exchange: 'NSE',
+      companyName: 'Reliance Industries',
+      quantity: 10,
+      averageCost: 100,
+      acquiredAt: now,
+    );
+    await ledger.saveRebalanceProposal(
+      planId: 'P2',
+      basketId: 'B2',
+      mode: 'full',
+      startingHoldingsValue: 1000,
+      additionalCash: 0,
+      sellProceeds: 0,
+      buyValue: 100,
+      cashRemaining: 0,
+      createdAt: now,
+      lines: [
+        {
+          'symbol': 'RELIANCE',
+          'exchange': 'NSE',
+          'company_name': 'Reliance Industries',
+          'target_weight': 100.0,
+          'reference_price': 100.0,
+          'current_quantity': 10,
+          'target_value': 1100.0,
+          'proposed_buy': 1,
+          'proposed_sell': 0,
+          'projected_quantity': 11,
+          'projected_value': 1100.0,
+        },
+      ],
+    );
+    await ledger.recordRebalanceFill(
+      transactionId: 'FILL-2',
+      sourceTradeId: 'BROKER-TRADE-2',
+      planId: 'P2',
+      symbol: 'RELIANCE',
+      exchange: 'NSE',
+      side: 'BUY',
+      quantity: 1,
+      price: 101,
+      charges: 1,
+      executedAt: now,
+    );
+
+    await expectLater(
+      ledger.replaceBasketFromTradebook(
+        basketId: 'B2',
+        trades: [
+          {
+            'transaction_id': 'IMPORT-2',
+            'source_trade_id': 'OTHER-TRADE-2',
+            'broker_trade_id': 'OTHER-TRADE-2',
+            'symbol': 'RELIANCE',
+            'exchange': 'NSE',
+            'side': 'BUY',
+            'quantity': 1,
+            'price': 101.0,
+            'charges': 1.0,
+            'executed_at': now,
+          },
+        ],
+        positions: [
+          {
+            'symbol': 'RELIANCE',
+            'exchange': 'NSE',
+            'quantity': 1,
+            'average_cost': 102.0,
+          },
+        ],
+      ),
+      throwsA(isA<StateError>()),
+    );
+
+    final holdings = await ledger.basketHoldings('B2');
+    final fills = await ledger.rebalancePlanFills('P2');
+    final transactions = await ledger.basketTransactions('B2');
+    expect(holdings.single['quantity'], 11);
+    expect(fills.single['transaction_id'], 'FILL-2');
+    expect(transactions.map((row) => row['id']), contains('FILL-2'));
+  });
+
 }

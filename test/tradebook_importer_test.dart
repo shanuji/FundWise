@@ -16,6 +16,57 @@ void _appendRow(Sheet sheet, List<Object> values) {
 }
 
 void main() {
+  test('fallback source references remain unique for same-time fills without broker IDs', () {
+    const first = ImportedTrade(
+      symbol: 'ABC',
+      isin: '',
+      tradeDate: DateTime(2026, 1, 1),
+      exchange: 'NSE',
+      segment: 'EQ',
+      series: 'EQ',
+      side: 'buy',
+      quantity: 1,
+      price: 100,
+      tradeId: '',
+      orderId: '',
+      executionTime: DateTime(2026, 1, 1, 10, 15, 30),
+    );
+    const second = ImportedTrade(
+      symbol: 'ABC',
+      isin: '',
+      tradeDate: DateTime(2026, 1, 1),
+      exchange: 'NSE',
+      segment: 'EQ',
+      series: 'EQ',
+      side: 'buy',
+      quantity: 2,
+      price: 101,
+      tradeId: '',
+      orderId: '',
+      executionTime: DateTime(2026, 1, 1, 10, 15, 30),
+    );
+
+    final firstRef = buildTradebookSourceReference(
+      basketId: 'CORE',
+      trade: first,
+      sourceRowIndex: 0,
+    );
+    final secondRef = buildTradebookSourceReference(
+      basketId: 'CORE',
+      trade: second,
+      sourceRowIndex: 1,
+    );
+    expect(firstRef, isNot(secondRef));
+    expect(
+      buildTradebookSourceReference(
+        basketId: 'CORE',
+        trade: first,
+        sourceRowIndex: 0,
+      ),
+      firstRef,
+    );
+  });
+
   test('parses tradebook rows and reconstructs FIFO holdings and realised P&L', () {
     final book = Excel.createExcel();
     final sheet = book['Equity'];

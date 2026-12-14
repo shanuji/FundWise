@@ -24,20 +24,27 @@ Annexure A
 Order No Order Time Trade No Trade Time Security / Contract Description
 Buy(B) / Sell(S) Exchange Quantity Brokerage Net Rate per Unit Net Total
 1300000067294192 15:22:53 607778915 15:29:38 ZEEL-EQ/INE256A01028 B NSE 290 0.0000 116.60 (33814.00)
+1300000067294193 15:23:53 607778916 15:30:38 MUKANDLTD - B / INE304A01026 S BSE 15 0.0000 93.06 1395.90
 ''';
 
     final imported = TradebookImport.parseZerodhaContractNoteText(pdfText);
-    expect(imported.trades, hasLength(1));
-    expect(imported.trades.single.symbol, 'ZEEL');
-    expect(imported.trades.single.isin, 'INE256A01028');
-    expect(imported.trades.single.side, 'buy');
-    expect(imported.trades.single.quantity, 290);
+    expect(imported.trades, hasLength(2));
+    final nse = imported.trades.first;
+    final bse = imported.trades.last;
+    expect(nse.symbol, 'ZEEL');
+    expect(nse.isin, 'INE256A01028');
+    expect(nse.side, 'buy');
+    expect(nse.quantity, 290);
     // Brokerage is zero here; the actual execution price is the net-rate
     // column. The parser must never mistake the brokerage column for price.
-    expect(imported.trades.single.price, 116.60);
-    expect(imported.trades.single.tradeId, '607778915');
+    expect(nse.price, 116.60);
+    expect(nse.tradeId, '607778915');
+    expect(bse.symbol, 'MUKANDLTD');
+    expect(bse.exchange, 'BSE');
+    expect(bse.side, 'sell');
+    expect(bse.price, 93.06);
     expect(imported.hasPerTradeCharges, isFalse);
-    expect(imported.positions.single.netQuantity, 290);
+    expect(imported.positions, hasLength(2));
   });
 
   test('uses gross trade price when the older PDF layout labels that column', () {

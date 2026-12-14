@@ -140,6 +140,48 @@ void main() {
         hasLength(1));
     expect(wallet, -102.0);
   });
+  test('duplicate broker reference is idempotent only when trade details match', () async {
+    await ledger.createBasket(
+      id: 'IDEMPOTENT',
+      name: 'Idempotency basket',
+      targetsAreValid: false,
+    );
+
+    Future<bool> importTrade({
+      required String transactionId,
+      int quantity = 3,
+    }) {
+      return ledger.importHistoricalTrade(
+        transactionId: transactionId,
+        sourceTradeId: 'BROKER-REF-IDEMPOTENT',
+        basketId: 'IDEMPOTENT',
+        symbol: 'TCS',
+        exchange: 'NSE',
+        side: 'BUY',
+        quantity: quantity,
+        price: 3500,
+        charges: 2.5,
+        executedAt: now,
+        companyName: 'Tata Consultancy Services',
+      );
+    }
+
+    expect(await importTrade(transactionId: 'LOCAL-1'), isTrue);
+    // A second upload of the same broker row is a no-op, even if the
+    // importer generated a different local transaction ID.
+    expect(await importTrade(transactionId: 'LOCAL-2'), isFalse);
+    await expectLater(
+      importTrade(transactionId: 'LOCAL-3', quantity: 4),
+      throwsA(isA<StateError>()),
+    );
+
+    final holdings = await ledger.basketHoldings('IDEMPOTENT');
+    final transactions = await ledger.basketTransactions('IDEMPOTENT');
+    expect(holdings.single['quantity'], 3);
+    expect(transactions, hasLength(1));
+    expect(transactions.single['id'], 'LOCAL-1');
+  });
+
   test('tradebook reconciliation mismatch rolls back without changing holdings', () async {
     await ledger.createBasket(
       id: 'B2',

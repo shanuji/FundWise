@@ -611,6 +611,142 @@ class BasktIqLedger {
     });
   }
 
+  /// Atomically appends a single-day broker contract note to an existing
+  /// basket. Exact repeated broker rows are no-ops; conflicting reuse of a
+  /// broker reference or any invalid SELL aborts the entire batch.
+  Future<int> importHistoricalTrades({
+    required String basketId,
+    required List<Map<String, Object?>> trades,
+  }) async {
+    if (trades.isEmpty) return 0;
+    final db = await database;
+    return db.transaction((txn) async {
+      await _requireBasket(txn, basketId);
+      final seenReferences = <String>{};
+      final seenTransactionIds = <String>{};
+      var importedCount = 0;
+      for (final trade in trades) {
+        final transactionId =
+            (trade['transaction_id'] as String?)?.trim() ?? '';
+        final sourceTradeId =
+            (trade['source_trade_id'] as String?)?.trim() ?? '';
+        final symbol = (trade['symbol'] as String).trim().toUpperCase();
+        final exchange =
+            ((trade['exchange'] as String?) ?? 'NSE').trim().toUpperCase();
+        final side = (trade['side'] as String).trim().toUpperCase();
+        final quantityValue = trade['quantity'] as num;
+        if (!quantityValue.isFinite ||
+            quantityValue.toDouble() != quantityValue.toInt().toDouble()) {
+          throw ArgumentError('Equity trade quantities must be whole shares.');
+        }
+        final quantity = quantityValue.toInt();
+        final price = (trade['price'] as num).toDouble();
+        final charges = ((trade['charges'] as num?) ?? 0).toDouble();
+        final executedAt = trade['executed_at'];
+        if (transactionId.isEmpty ||
+            sourceTradeId.isEmpty ||
+            symbol.isEmpty ||
+            exchange.isEmpty ||
+            !seenReferences.add(sourceTradeId) ||
+            !seenTransactionIds.add(transactionId) ||
+            executedAt is! DateTime) {
+          throw ArgumentError(
+            'The contract note contains a missing or duplicate trade reference, ID or execution date.',
+          );
+        }
+        if (side != 'BUY' && side != 'SELL') {
+          throw ArgumentError('Unsupported contract-note trade side for $symbol.');
+        }
+        _validateTrade(quantity, price, charges);
+
+        final duplicate = await txn.query(
+          'ledger_transactions',
+          where: 'source_trade_id = ?',
+          whereArgs: [sourceTradeId],
+        );
+        if (duplicate.isNotEmpty) {
+          final existing = duplicate.single;
+          final sameTrade = existing['basket_id'] == basketId &&
+              existing['symbol'] == symbol &&
+              existing['exchange'] == exchange &&
+              existing['side'] == side &&
+              existing['quantity'] == quantity &&
+              ((existing['price'] as num).toDouble() - price).abs() <
+                  0.0000001 &&
+              ((existing['charges'] as num).toDouble() - charges).abs() <
+                  0.0000001 &&
+              existing['executed_at'] ==
+                  executedAt.toUtc().toIso8601String();
+          if (!sameTrade) {
+            throw StateError(
+              'Broker trade reference $sourceTradeId already exists with different trade details.',
+            );
+          }
+          continue;
+        }
+
+        final duplicateId = await txn.query(
+          'ledger_transactions',
+          where: 'id = ?',
+          whereArgs: [transactionId],
+        );
+        if (duplicateId.isNotEmpty) {
+          throw StateError('Transaction ID $transactionId is already in use.');
+        }
+        await txn.insert('securities', {
+          'symbol': symbol,
+          'exchange': exchange,
+          'company_name': trade['company_name'] ?? symbol,
+          'isin': trade['isin'],
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        final allocation = await _allocation(txn, basketId, [symbol, exchange]);
+        if (side == 'SELL' && allocation.quantity < quantity) {
+          throw StateError(
+            'Contract note SELL of ' +
+                quantity.toString() +
+                ' ' +
+                symbol +
+                ' exceeds the existing basket holding of ' +
+                allocation.quantity.toString() +
+                '. The entire import was cancelled.',
+          );
+        }
+        final nextQuantity = side == 'BUY'
+            ? allocation.quantity + quantity
+            : allocation.quantity - quantity;
+        final nextAverage = side == 'BUY'
+            ? (allocation.quantity * allocation.averageCost +
+                    quantity * price +
+                    charges) /
+                nextQuantity
+            : allocation.averageCost;
+        await txn.insert('basket_holdings', {
+          'basket_id': basketId,
+          'symbol': symbol,
+          'exchange': exchange,
+          'quantity': nextQuantity,
+          'average_cost': nextQuantity == 0 ? 0.0 : nextAverage,
+          'excluded_from_target': 0,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        await txn.insert('ledger_transactions', {
+          'id': transactionId,
+          'source_trade_id': sourceTradeId,
+          'basket_id': basketId,
+          'symbol': symbol,
+          'exchange': exchange,
+          'side': side,
+          'quantity': quantity,
+          'price': price,
+          'charges': charges,
+          'executed_at': executedAt.toUtc().toIso8601String(),
+          'source': 'CONTRACT_NOTE_IMPORT',
+        });
+        importedCount++;
+      }
+      return importedCount;
+    });
+  }
+
   /// Read-only preflight for a tradebook rebuild. It verifies every saved
   /// rebalance fill can be linked to exactly one broker row without changing
   /// holdings, transactions or execution records.

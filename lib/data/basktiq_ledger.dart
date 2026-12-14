@@ -594,6 +594,32 @@ class BasktIqLedger {
     });
   }
 
+  /// Read-only preflight for a tradebook rebuild. It verifies every saved
+  /// rebalance fill can be linked to exactly one broker row without changing
+  /// holdings, transactions or execution records.
+  Future<Map<String, Object?>> previewTradebookReconciliation({
+    required String basketId,
+    required List<Map<String, Object?>> trades,
+  }) async {
+    final db = await database;
+    await _requireBasket(db, basketId);
+    final trackedFills = await db.rawQuery(
+      '''SELECT f.* FROM rebalance_plan_fills f
+         INNER JOIN rebalance_plans p ON p.id = f.plan_id
+         WHERE p.basket_id = ?''',
+      [basketId],
+    );
+    final matches = RebalanceFillReconciler.reconcile(
+      trackedFills: trackedFills,
+      trades: trades,
+    );
+    return {
+      'tracked_fills': trackedFills.length,
+      'matched_fills': matches.length,
+      'all_matched': matches.length == trackedFills.length,
+    };
+  }
+
   /// Atomically replaces a basket from a complete broker tradebook.
   /// Any failed fill or invalid position rolls back the reset and all inserts.
   Future<int> replaceBasketFromTradebook({

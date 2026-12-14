@@ -112,6 +112,51 @@ Gross Rate/Trade Price Per Unit Brokerage per Unit Net Rate per Unit Net Total
     );
   });
 
+  test('daily PDF transaction IDs are unique across trading dates', () {
+    final first = ImportedTrade(
+      symbol: 'ABC',
+      isin: 'INE000A01000',
+      tradeDate: DateTime(2026, 1, 1),
+      exchange: 'NSE',
+      segment: 'EQ',
+      series: 'EQ',
+      side: 'buy',
+      quantity: 1,
+      price: 100,
+      tradeId: 'TRADE-1',
+      orderId: 'ORDER-1',
+      executionTime: DateTime(2026, 1, 1, 10),
+    );
+    final second = ImportedTrade(
+      symbol: 'ABC',
+      isin: 'INE000A01000',
+      tradeDate: DateTime(2026, 1, 2),
+      exchange: 'NSE',
+      segment: 'EQ',
+      series: 'EQ',
+      side: 'buy',
+      quantity: 1,
+      price: 101,
+      tradeId: 'TRADE-1',
+      orderId: 'ORDER-2',
+      executionTime: DateTime(2026, 1, 2, 10),
+    );
+
+    final firstId = buildTradebookTransactionId(
+      basketId: 'CORE',
+      trade: first,
+      sourceRowIndex: 0,
+      singleDayContractNote: true,
+    );
+    final secondId = buildTradebookTransactionId(
+      basketId: 'CORE',
+      trade: second,
+      sourceRowIndex: 0,
+      singleDayContractNote: true,
+    );
+    expect(firstId, isNot(secondId));
+  });
+
   test('parses tradebook rows and reconstructs FIFO holdings and realised P&L', () {
     final book = Excel.createExcel();
     final sheet = book['Equity'];

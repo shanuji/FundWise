@@ -83,6 +83,24 @@ void main() {
     expect(imported.positions.single.realisedPnl, 80);
   });
 
+  test('rejects impossible ISO dates instead of normalising them', () {
+    final book = Excel.createExcel();
+    final sheet = book['Trades'];
+    _appendRow(sheet, [
+      'Symbol', 'Trade Date', 'Exchange', 'Trade Type', 'Quantity', 'Price',
+    ]);
+    _appendRow(sheet, ['ABC', '2026-02-30', 'NSE', 'BUY', 2, 100]);
+    _appendRow(sheet, ['XYZ', '2026-02-28', 'NSE', 'BUY', 1, 200]);
+
+    final imported = TradebookImport.parseXlsx(
+      Uint8List.fromList(book.encode()!),
+    );
+    expect(imported.trades, hasLength(1));
+    expect(imported.trades.single.symbol, 'XYZ');
+    expect(imported.skippedRows, 1);
+    expect(imported.skippedRowDetails.single, contains('invalid trade date'));
+  });
+
   test('finds tradebook on a later sheet, accepts broker header aliases and reports skipped rows', () {
     final book = Excel.createExcel();
     _appendRow(book['Sheet1'], ['Account Summary', 'Value']);

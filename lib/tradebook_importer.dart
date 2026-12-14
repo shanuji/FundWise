@@ -54,6 +54,30 @@ class ImportedTrade {
       );
 }
 
+/// Builds a stable, basket-scoped source reference for an imported trade.
+/// When the broker omits a trade ID, the source row index is included as a
+/// final disambiguator so multiple fills at the same timestamp never collide.
+String buildTradebookSourceReference({
+  required String basketId,
+  required ImportedTrade trade,
+  required int sourceRowIndex,
+}) {
+  final date = trade.tradeDate.toIso8601String().split('T').first;
+  final exchange = trade.exchange.trim().isEmpty
+      ? 'NSE'
+      : trade.exchange.trim().toUpperCase();
+  final symbol = trade.symbol.trim().toUpperCase();
+  final brokerId = trade.tradeId.trim();
+  if (brokerId.isNotEmpty) {
+    return 'ZERODHA-$basketId-$date-$exchange-$symbol-$brokerId';
+  }
+  final execution = (trade.executionTime ?? trade.tradeDate)
+      .toUtc()
+      .toIso8601String();
+  return 'ZERODHA-$basketId-$date-$exchange-$symbol-$execution-'
+      '${sourceRowIndex.toString().padLeft(8, '0')}';
+}
+
 class ImportedPosition {
   final String symbol;
   final String exchange;

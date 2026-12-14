@@ -143,6 +143,497 @@ class TradebookImport {
   }
 
 
+  /// Parses text extracted from a Zerodha contract note PDF.
+  ///
+  /// Equity Annexure A rows contain the executed trade price separately from
+  /// brokerage. Newer notes place brokerage before net rate; older notes may
+  /// expose gross rate first. Header text determines which numeric column is
+  /// the execution price. Aggregate levies are requested separately by the UI.
+  static TradebookImport parseZerodhaContractNoteText(String source) {
+    final text = source.replaceAll('\\r', '\\n');
+    final upper = text.toUpperCase();
+    if (!upper.contains('CONTRACT NOTE') || !upper.contains('ANNEXURE A')) {
+      throw const FormatException(
+        'This is not a supported Zerodha contract note with Annexure A trade details.',
+      );
+    }
+    final dateMatch = RegExp(
+      r'Trade\\s*Date\\s*:\\s*(\\d{2})/(\\d{2})/(\\d{4})',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (dateMatch == null) {
+      throw const FormatException('Could not find the contract note trade date.');
+    }
+    final day = int.parse(dateMatch.group(1)!);
+    final month = int.parse(dateMatch.group(2)!);
+    final year = int.parse(dateMatch.group(3)!);
+    final tradeDate = DateTime(year, month, day);
+    if (tradeDate.day != day || tradeDate.month != month ||
+        tradeDate.year != year) {
+      throw const FormatException('The contract note contains an invalid trade date.');
+    }
+
+    final grossRateFirst = RegExp(
+      r'Gross\\s+Rate\\s*/?\\s*Trade\\s+Price',
+      caseSensitive: false,
+    ).hasMatch(text);
+    final rowPattern = RegExp(
+      r'(\\d{13,19})\\s+(\\d{2}:\\d{2}:\\d{2})\\s+'
+      r'(\\d{5,12})\\s+(\\d{2}:\\d{2}:\\d{2})\\s+'
+      r'([A-Z0-9&._\\-\\s]+?/\\s*INE[A-Z0-9]{9})\\s+'
+      r'([BS])\\s+(NSE|BSE)\\s+(\\d+(?:\\.\\d+)?)\\s+'
+      r'((?:\\(?-?[\\d,]+(?:\\.\\d+)?\\)?\\s*){2,5})',
+      caseSensitive: false,
+    );
+    final numberPattern = RegExp(r'\\(?-?[\\d,]+(?:\\.\\d+)?\\)?');
+    final trades = <ImportedTrade>[];
+    final skipped = <String>[];
+    final seen = <String>{};
+    for (final match in rowPattern.allMatches(text)) {
+      final orderId = match.group(1)!;
+      final orderTime = match.group(2)!;
+      final tradeId = match.group(3)!;
+      final executionTimeText = match.group(4)!;
+      final description = match.group(5)!
+          .replaceAll(RegExp(r'\\s*/\\s*'), '/')
+          .trim();
+      final isinMatch = RegExp(r'INE[A-Z0-9]{9}', caseSensitive: false)
+          .firstMatch(description);
+      if (isinMatch == null) continue;
+      final symbol = description
+          .substring(0, isinMatch.start)
+          .replaceFirst(
+            RegExp(r'\\s*-\\s*(EQ|BE|SM|ST|BZ)\\s*
+  /// CSV values are kept as text so dates, identifiers and leading zeros are
+  /// not silently converted by the CSV decoder.
+  static TradebookImport parseCsv(Uint8List bytes) {
+    final source = utf8.decode(bytes).replaceFirst('\uFEFF', '');
+    final rows = const CsvToListConverter().convert(source);
+    if (rows.isEmpty) {
+      throw const FormatException('The selected CSV file is empty.');
+    }
+    final workbook = Excel.createExcel();
+    final sheet = workbook['Trades'];
+    for (final row in rows) {
+      sheet.appendRow(row.map((value) => TextCellValue(value?.toString() ?? '')).toList());
+    }
+    return parseXlsx(Uint8List.fromList(workbook.encode()!));
+  }
+
+  static TradebookImport parseXlsx(Uint8List bytes) {
+    final workbook = Excel.decodeBytes(bytes);
+    final sections = <({
+      List<List<Data?>> rows,
+      Map<String, int> headers,
+      int headerIndex,
+      String sheetName,
+    })>[];
+
+    String canonicalHeader(String raw) {
+      final key = raw.toLowerCase().trim()
+          .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      const aliases = <String, String>{
+        'symbol': 'symbol', 'trading symbol': 'symbol', 'stock symbol': 'symbol',
+        'trade date': 'trade date', 'date': 'trade date',
+        'trade timestamp': 'trade date', 'trade datetime': 'trade date',
+        'trade type': 'trade type', 'transaction type': 'trade type', 'buy sell': 'trade type',
+        'quantity': 'quantity', 'qty': 'quantity', 'price': 'price', 'trade price': 'price',
+        'isin': 'isin', 'exchange': 'exchange', 'segment': 'segment', 'series': 'series',
+        'trade price inr': 'price', 'price inr': 'price',
+        'trade id': 'trade id', 'trade no': 'trade id', 'trade number': 'trade id',
+        'order id': 'order id', 'order execution time': 'order execution time',
+        'execution time': 'order execution time',
+        'trade time': 'order execution time',
+        'trade execution time': 'order execution time',
+        'exchange timestamp': 'order execution time',
+        'charges': 'charges', 'total charges': 'charges',
+        'brokerage and taxes': 'charges', 'total charges inr': 'charges',
+      };
+      return aliases[key] ?? '';
+    }
+
+    // Import each worksheet containing a genuine tradebook header. This
+    // supports exports split by exchange/segment while ignoring cover tabs.
+    for (final entry in workbook.tables.entries) {
+      final rows = entry.value.rows;
+      for (var i = 0; i < rows.length; i++) {
+        final candidate = <String, int>{};
+        for (var j = 0; j < rows[i].length; j++) {
+          final key = canonicalHeader(_cell(rows[i][j]));
+          if (key.isNotEmpty) candidate[key] = j;
+        }
+        if (candidate.containsKey('symbol') &&
+            candidate.containsKey('trade date') &&
+            candidate.containsKey('trade type') &&
+            candidate.containsKey('quantity') &&
+            candidate.containsKey('price')) {
+          sections.add((rows: rows, headers: candidate, headerIndex: i, sheetName: entry.key));
+          break;
+        }
+      }
+    }
+    if (sections.isEmpty) {
+      throw const FormatException(
+        'Could not find tradebook columns: Symbol, Trade Date, Trade Type, Quantity and Price.',
+      );
+    }
+
+    DateTime? parseDate(String raw) {
+      final text = raw.trim();
+      final iso = DateTime.tryParse(text);
+      if (iso != null) {
+        // DateTime.parse normalises overflow dates (for example 30 February)
+        // instead of rejecting them. Validate the literal ISO date portion
+        // before accepting the timestamp, including timestamps with offsets.
+        final isoDate = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(text);
+        if (isoDate != null) {
+          final year = int.parse(isoDate.group(1)!);
+          final month = int.parse(isoDate.group(2)!);
+          final day = int.parse(isoDate.group(3)!);
+          final strictDate = DateTime.utc(year, month, day);
+          if (strictDate.year != year ||
+              strictDate.month != month ||
+              strictDate.day != day) {
+            return null;
+          }
+        }
+        return iso;
+      }
+      final match = RegExp(r'^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$').firstMatch(text);
+      if (match == null) return null;
+      final day = int.parse(match.group(1)!);
+      final month = int.parse(match.group(2)!);
+      final year = int.parse(match.group(3)!);
+      final parsed = DateTime.tryParse(
+        '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}',
+      );
+      if (parsed == null || parsed.day != day || parsed.month != month) return null;
+      return parsed;
+    }
+
+    DateTime? parseExecutionTime(String raw, DateTime tradeDate) {
+      final text = raw.trim();
+      if (text.isEmpty) return null;
+      final full = DateTime.tryParse(text);
+      if (full != null) return full;
+      // Many broker sheets store execution time separately as HH:mm:ss.
+      final match = RegExp(r'^(\d{1,2}):(\d{2})(?::(\d{2}))?$').firstMatch(text);
+      if (match == null) return null;
+      final hour = int.parse(match.group(1)!);
+      final minute = int.parse(match.group(2)!);
+      final second = int.tryParse(match.group(3) ?? '0') ?? 0;
+      if (hour > 23 || minute > 59 || second > 59) return null;
+      return DateTime(tradeDate.year, tradeDate.month, tradeDate.day, hour, minute, second);
+    }
+
+    final trades = <ImportedTrade>[];
+    final skippedRowDetails = <String>[];
+    var completePerTradeCharges = sections.every((s) => s.headers.containsKey('charges'));
+    final seenTradeReferences = <String>{};
+    for (final section in sections) {
+      String value(List<Data?> row, String key) {
+        final index = section.headers[key];
+        return index == null || index >= row.length ? '' : _cell(row[index]).trim();
+      }
+
+      for (var rowIndex = section.headerIndex + 1; rowIndex < section.rows.length; rowIndex++) {
+        final row = section.rows[rowIndex];
+        final symbol = value(row, 'symbol').toUpperCase();
+        final rawSide = value(row, 'trade type').toLowerCase();
+        if (symbol.isEmpty && rawSide.isEmpty) continue;
+        final side = switch (rawSide) {
+          'b' || 'buy' || 'purchase' => 'buy',
+          's' || 'sell' || 'sale' => 'sell',
+          _ => '',
+        };
+        final date = parseDate(value(row, 'trade date'));
+        final quantity = _number(value(row, 'quantity'));
+        final price = _number(value(row, 'price'));
+        final rawCharges = value(row, 'charges').trim();
+        final normalizedCharges = rawCharges
+            .replaceAll(',', '')
+            .replaceAll('₹', '')
+            .replaceAll(RegExp(r'INR', caseSensitive: false), '')
+            .trim();
+        final parsedCharges = double.tryParse(normalizedCharges);
+        final validCharges = rawCharges.isNotEmpty &&
+            parsedCharges != null && parsedCharges.isFinite && parsedCharges >= 0;
+        final rowCharges = validCharges ? parsedCharges : 0.0;
+        final segment = value(row, 'segment');
+        final segmentKey = segment.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+        const derivativeSegments = {
+          'NFO', 'BFO', 'CDS', 'BCD', 'MCX', 'NSEFO', 'BSEFO', 'FO', 'FNO',
+        };
+        final issues = <String>[];
+        if (symbol.isEmpty) issues.add('missing symbol');
+        if (side.isEmpty) issues.add('unsupported trade type');
+        if (date == null) issues.add('invalid trade date');
+        if (!quantity.isFinite || quantity <= 0) issues.add('invalid quantity');
+        if (!price.isFinite || price <= 0) issues.add('invalid price');
+        if (derivativeSegments.contains(segmentKey)) {
+          issues.add('non-equity segment $segment; BasktIQ imports cash equities only');
+        }
+        if (symbol.isNotEmpty && side.isNotEmpty && date != null &&
+            quantity.isFinite && quantity > 0 && price.isFinite && price > 0 &&
+            !validCharges) {
+          completePerTradeCharges = false;
+        }
+        if (issues.isNotEmpty) {
+          skippedRowDetails.add('${section.sheetName} row ${rowIndex + 1}: ${issues.join(', ')}');
+          continue;
+        }
+        final exchange = value(row, 'exchange').trim().isEmpty
+            ? 'NSE'
+            : value(row, 'exchange').trim().toUpperCase();
+        final tradeId = value(row, 'trade id');
+        if (tradeId.isNotEmpty) {
+          final reference = '${date!.toIso8601String().split('T').first}::${exchange}::${symbol}::${tradeId}';
+          if (!seenTradeReferences.add(reference)) {
+            skippedRowDetails.add(
+              '${section.sheetName} row ${rowIndex + 1}: duplicate trade reference ${tradeId} for ${exchange}:${symbol}',
+            );
+            continue;
+          }
+        }
+        trades.add(ImportedTrade(
+          symbol: symbol,
+          isin: value(row, 'isin'),
+          tradeDate: date!,
+          exchange: exchange,
+          segment: value(row, 'segment'),
+          series: value(row, 'series'),
+          side: side,
+          quantity: quantity,
+          price: price,
+          charges: rowCharges,
+          tradeId: tradeId,
+          orderId: value(row, 'order id'),
+          executionTime: parseExecutionTime(value(row, 'order execution time'), date),
+        ));
+      }
+    }
+    if (trades.isEmpty) {
+      throw FormatException(
+        skippedRowDetails.isNotEmpty
+            ? 'No valid buy/sell trade rows were found; ${skippedRowDetails.length} candidate rows were skipped.'
+            : 'No valid buy/sell trade rows were found.',
+      );
+    }
+
+    // A partially populated charges column is not reliable: discard all row
+    // charges and ask for one aggregate total rather than silently understating
+    // charges or mixing partial row values with an aggregate amount.
+    if (!completePerTradeCharges) {
+      for (var i = 0; i < trades.length; i++) {
+        trades[i] = trades[i].copyWith(charges: 0);
+      }
+    }
+
+    // Keep source-row order as the final tie-breaker. List.sort is not
+    // guaranteed to be stable, and same-timestamp fills must retain broker
+    // export order for deterministic FIFO and sell-before-buy validation.
+    final orderedTrades = trades.asMap().entries.toList()
+      ..sort((a, b) {
+        final byDate = a.value.tradeDate.compareTo(b.value.tradeDate);
+        if (byDate != 0) return byDate;
+        final byTime = (a.value.executionTime ?? a.value.tradeDate)
+            .compareTo(b.value.executionTime ?? b.value.tradeDate);
+        if (byTime != 0) return byTime;
+        return a.key.compareTo(b.key);
+      });
+    trades
+      ..clear()
+      ..addAll(orderedTrades.map((entry) => entry.value));
+
+    final positions = _buildPositions(trades);
+    final dates = trades.map((trade) => trade.tradeDate).toList()..sort();
+    return TradebookImport(
+      trades: trades,
+      positions: positions,
+      fromDate: dates.first,
+      toDate: dates.last,
+      skippedRowDetails: skippedRowDetails,
+      hasPerTradeCharges: completePerTradeCharges,
+    );
+  }
+
+  static List<ImportedPosition> _buildPositions(List<ImportedTrade> trades) {
+    final grouped = <String, List<ImportedTrade>>{};
+    for (final trade in trades) {
+      final key = '${trade.exchange.toUpperCase()}::${trade.symbol.toUpperCase()}';
+      grouped.putIfAbsent(key, () => []).add(trade);
+    }
+    final result = <ImportedPosition>[];
+    for (final entry in grouped.entries) {
+      final ordered = entry.value;
+      final lots = <_Lot>[];
+      var realised = 0.0;
+      var bought = 0.0;
+      var sold = 0.0;
+      var shortQuantity = 0.0;
+      var shortValue = 0.0;
+      var matchedShortPnl = 0.0;
+      // Keep FIFO lots for realised P&L, but maintain a separate weighted
+      // average for the visible remaining holding cost (the ledger's method).
+      var weightedOpenQuantity = 0.0;
+      var weightedAverageCost = 0.0;
+      for (final trade in ordered) {
+        if (trade.side == 'buy') {
+          bought += trade.quantity;
+          var remaining = trade.quantity;
+          while (remaining > 0 && shortQuantity > 0) {
+            final matched = remaining < shortQuantity ? remaining : shortQuantity;
+            final shortAverage = shortValue / shortQuantity;
+            final buyCostPerShare = trade.price + trade.charges / trade.quantity;
+            matchedShortPnl += (shortAverage - buyCostPerShare) * matched;
+            shortValue -= shortAverage * matched;
+            shortQuantity -= matched;
+            remaining -= matched;
+          }
+          if (remaining > 0) {
+            final buyCostPerShare = trade.price + trade.charges / trade.quantity;
+            final nextQuantity = weightedOpenQuantity + remaining;
+            weightedAverageCost = (weightedOpenQuantity * weightedAverageCost +
+                remaining * buyCostPerShare) / nextQuantity;
+            weightedOpenQuantity = nextQuantity;
+            lots.add(_Lot(remaining, buyCostPerShare));
+          }
+        } else {
+          sold += trade.quantity;
+          var remaining = trade.quantity;
+          while (remaining > 0 && lots.isNotEmpty) {
+            final lot = lots.first;
+            final matched = remaining < lot.quantity ? remaining : lot.quantity;
+            final sellProceedsPerShare = trade.price - trade.charges / trade.quantity;
+            realised += (sellProceedsPerShare - lot.price) * matched;
+            lot.quantity -= matched;
+            remaining -= matched;
+            if (lot.quantity <= 0) lots.removeAt(0);
+          }
+          final soldFromLong = trade.quantity - remaining;
+          weightedOpenQuantity -= soldFromLong;
+          if (weightedOpenQuantity <= 0.0000001) {
+            weightedOpenQuantity = 0;
+            weightedAverageCost = 0;
+          }
+          if (remaining > 0) {
+            shortValue += remaining * (trade.price - trade.charges / trade.quantity);
+            shortQuantity += remaining;
+          }
+        }
+      }
+      final openQuantity = lots.fold<double>(0, (sum, lot) => sum + lot.quantity);
+      final netQuantity = openQuantity - shortQuantity;
+      final averageCost = openQuantity > 0
+          ? weightedAverageCost
+          : (shortQuantity > 0 ? shortValue / shortQuantity : 0.0);
+      final cost = openQuantity * averageCost;
+      result.add(ImportedPosition(
+        symbol: ordered.first.symbol,
+        exchange: ordered.first.exchange,
+        isin: ordered.first.isin,
+        netQuantity: netQuantity,
+        averageCost: averageCost,
+        costValue: netQuantity >= 0 ? cost : shortValue,
+        realisedPnl: realised + matchedShortPnl,
+        boughtQuantity: bought,
+        soldQuantity: sold,
+        tradeCount: ordered.length,
+      ));
+    }
+    result.sort((a, b) {
+      final bySymbol = a.symbol.compareTo(b.symbol);
+      return bySymbol != 0 ? bySymbol : a.exchange.compareTo(b.exchange);
+    });
+    return result;
+  }
+
+  static String _cell(Data? data) {
+    final value = data?.value;
+    if (value == null) return '';
+    return value.toString();
+  }
+
+  static double _number(String value) {
+    final cleaned = value
+        .replaceAll(',', '')
+        .replaceAll('₹', '')
+        .replaceAll(RegExp(r'INR', caseSensitive: false), '')
+        .trim();
+    if (cleaned.isEmpty) return 0;
+    return double.tryParse(cleaned) ?? 0;
+  }
+}
+
+class _Lot {
+  double quantity;
+  final double price;
+  _Lot(this.quantity, this.price);
+}
+, caseSensitive: false),
+            '',
+          )
+          .trim()
+          .toUpperCase();
+      final side = match.group(6)!.toUpperCase() == 'B' ? 'buy' : 'sell';
+      final exchange = match.group(7)!.toUpperCase();
+      final quantity = double.tryParse(match.group(8)!.replaceAll(',', ''));
+      final numericColumns = numberPattern
+          .allMatches(match.group(9)!)
+          .map((value) => value.group(0)!.replaceAll(',', '').replaceAll('(', '').replaceAll(')', ''))
+          .toList();
+      final priceIndex = grossRateFirst ? 0 : 1;
+      final price = numericColumns.length > priceIndex
+          ? double.tryParse(numericColumns[priceIndex])
+          : null;
+      if (symbol.isEmpty || quantity == null || !quantity.isFinite ||
+          quantity <= 0 || price == null || !price.isFinite || price <= 0) {
+        skipped.add('Trade $tradeId: invalid security, quantity or execution price.');
+        continue;
+      }
+      final reference = '$exchange::$symbol::$tradeId';
+      if (!seen.add(reference)) {
+        skipped.add('Trade $tradeId: duplicate contract-note trade row.');
+        continue;
+      }
+      final timeParts = executionTimeText.split(':').map(int.parse).toList();
+      final executionTime = DateTime(
+        year, month, day, timeParts[0], timeParts[1], timeParts[2],
+      );
+      trades.add(ImportedTrade(
+        symbol: symbol,
+        isin: isinMatch.group(0)!.toUpperCase(),
+        tradeDate: tradeDate,
+        exchange: exchange,
+        segment: 'EQ',
+        series: 'EQ',
+        side: side,
+        quantity: quantity,
+        price: price,
+        tradeId: tradeId,
+        orderId: orderId,
+        executionTime: executionTime,
+      ));
+    }
+    if (trades.isEmpty) {
+      throw FormatException(
+        skipped.isEmpty
+            ? 'No supported equity trade rows were found in Annexure A.'
+            : 'No valid equity trades were found. ${skipped.join(' ')}',
+      );
+    }
+    return TradebookImport(
+      trades: trades,
+      positions: _buildPositions(trades),
+      fromDate: tradeDate,
+      toDate: tradeDate,
+      skippedRowDetails: skipped,
+      hasPerTradeCharges: false,
+    );
+  }
+
   /// Parses a broker CSV export through the same validated workbook pipeline.
   /// CSV values are kept as text so dates, identifiers and leading zeros are
   /// not silently converted by the CSV decoder.

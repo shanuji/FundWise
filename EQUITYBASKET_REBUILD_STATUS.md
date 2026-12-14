@@ -16,7 +16,7 @@ Default product decisions: independent holdings and cost basis per basket, one s
 - Existing manual transaction ledger, per-basket transaction records, holdings calculations, CSV import/export, performance reports and tax-estimate screens remain in the repository.
 - Basket target creation, screenshot OCR review, NSE name lookup, saved target baskets, whole-share allocation preview and theoretical one-share-per-constituent minimum are present in the current prototype.
 - Tradebook import now accepts CSV/XLSX, detects common timestamp and INR-formatted headers, displays skipped-row diagnostics before import, applies per-trade or estimated aggregate charges, separates NSE/BSE holdings and rebuilds the selected basket with rollback protection.
-- Tradebook import also accepts password-protected, text-based Zerodha contract-note PDFs. The Annexure A parser handles older gross-rate and newer brokerage/net-rate layouts, uses the execution price rather than brokerage, and routes aggregate charges through the explicit review step. Scanned/image-only PDFs are not yet supported.
+- Tradebook import also accepts password-protected, text-based Zerodha contract-note PDFs. The Annexure A parser handles older gross-rate and newer brokerage/net-rate layouts, uses the execution price rather than brokerage, and routes aggregate charges through the explicit review step. A daily PDF appends its fills atomically to the existing basket; it never replaces full history. Repeated rows are idempotent and conflicting references abort the whole batch. Scanned/image-only PDFs are not yet supported.
 
 ## This product-build increment
 - Added the product/functional specification and phased release gates.

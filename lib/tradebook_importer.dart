@@ -223,7 +223,24 @@ class TradebookImport {
     DateTime? parseDate(String raw) {
       final text = raw.trim();
       final iso = DateTime.tryParse(text);
-      if (iso != null) return iso;
+      if (iso != null) {
+        // DateTime.parse normalises overflow dates (for example 30 February)
+        // instead of rejecting them. Validate the literal ISO date portion
+        // before accepting the timestamp, including timestamps with offsets.
+        final isoDate = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(text);
+        if (isoDate != null) {
+          final year = int.parse(isoDate.group(1)!);
+          final month = int.parse(isoDate.group(2)!);
+          final day = int.parse(isoDate.group(3)!);
+          final strictDate = DateTime.utc(year, month, day);
+          if (strictDate.year != year ||
+              strictDate.month != month ||
+              strictDate.day != day) {
+            return null;
+          }
+        }
+        return iso;
+      }
       final match = RegExp(r'^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$').firstMatch(text);
       if (match == null) return null;
       final day = int.parse(match.group(1)!);

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter_pdf_text/flutter_pdf_text.dart';
 
 import 'data/basktiq_ledger.dart';
 import 'market_data/yahoo_nse_price_provider.dart';
@@ -200,14 +201,61 @@ class _PortfolioPageState extends State<PortfolioPage> {
 
   Future<void> _importIntoBasket(String basketId, String basketName) async {
     try {
-      final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['xlsx', 'csv'], withData: true);
+      final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['xlsx', 'csv', 'pdf'], withData: true);
       if (picked == null) return;
       final bytes = picked.files.single.bytes;
       if (bytes == null) throw const FormatException('Could not read the selected Excel file.');
       final extension = picked.files.single.extension?.toLowerCase();
-      var imported = extension == 'csv'
-          ? TradebookImport.parseCsv(bytes)
-          : TradebookImport.parseXlsx(bytes);
+      late TradebookImport imported;
+      if (extension == 'pdf') {
+        final path = picked.files.single.path;
+        if (path == null || path.isEmpty) {
+          throw const FormatException(
+            'Could not access the selected PDF file on this device.',
+          );
+        }
+        final passwordController = TextEditingController();
+        final password = await showDialog<String>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Zerodha contract note password'),
+            content: TextField(
+              controller: passwordController,
+              autofocus: true,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'PDF password',
+                helperText: 'Enter the password supplied by Zerodha. Leave blank for an unprotected PDF.',
+              ),
+              onSubmitted: (value) => Navigator.pop(dialogContext, value),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(
+                  dialogContext,
+                  passwordController.text,
+                ),
+                child: const Text('Read PDF'),
+              ),
+            ],
+          ),
+        );
+        passwordController.dispose();
+        if (password == null) return;
+        final document = await PDFDoc.fromPath(path, password: password);
+        final extractedText = await document.text;
+        imported = TradebookImport.parseZerodhaContractNoteText(extractedText);
+      } else if (extension == 'csv') {
+        imported = TradebookImport.parseCsv(bytes);
+      } else if (extension == 'xlsx') {
+        imported = TradebookImport.parseXlsx(bytes);
+      } else {
+        throw const FormatException('Choose a CSV, Excel or Zerodha contract-note PDF.');
+      }
       if (imported.skippedRows > 0) {
         await showDialog<void>(
           context: context,

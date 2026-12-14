@@ -202,7 +202,13 @@ class TradebookImport {
       if (isinMatch == null) continue;
       final symbol = description
           .substring(0, isinMatch.start)
-          .replaceFirst(RegExp(r'/\s*
+          .replaceFirst(RegExp(r'/\s*$'), '')
+          .replaceFirst(
+            RegExp(r'\s*-\s*(EQ|BE|SM|ST|BZ|A|B|T|Z)\s*$', caseSensitive: false),
+            '',
+          )
+          .trim()
+          .toUpperCase();
       final side = match.group(6)!.toUpperCase() == 'B' ? 'buy' : 'sell';
       final exchange = match.group(7)!.toUpperCase();
       final quantity = double.tryParse(match.group(8)!.replaceAll(',', ''));

@@ -78,10 +78,7 @@ String buildTradebookSourceReference({
       '${sourceRowIndex.toString().padLeft(8, '0')}';
 }
 
-/// Creates a transaction ID that remains unique across daily contract notes.
-/// Full-history imports use stable row sequence IDs because the basket is
-/// rebuilt as one complete set; daily PDFs include date, exchange, symbol and
-/// broker trade ID so later days cannot collide with earlier imports.
+/// Creates stable IDs for full-history imports and daily contract notes.
 String buildTradebookTransactionId({
   required String basketId,
   required ImportedTrade trade,
@@ -223,9 +220,100 @@ class TradebookImport {
       final isinMatch = RegExp(r'INE[A-Z0-9]{9}', caseSensitive: false)
           .firstMatch(description);
       if (isinMatch == null) continue;
-      final symbol = description
-          .substring(0, isinMatch.start)
-          .replaceFirst(RegExp(r'/\s*
+
+      var symbolText = description.substring(0, isinMatch.start).trim();
+      if (symbolText.endsWith('/')) {
+        symbolText = symbolText.substring(0, symbolText.length - 1).trim();
+      }
+      final dash = symbolText.lastIndexOf('-');
+      if (dash >= 0) {
+        final suffix = symbolText.substring(dash + 1).trim().toUpperCase();
+        const seriesCodes = {'EQ', 'BE', 'SM', 'ST', 'BZ', 'A', 'B', 'T', 'Z'};
+        if (seriesCodes.contains(suffix)) {
+          symbolText = symbolText.substring(0, dash).trim();
+        }
+      }
+      final symbol = symbolText.toUpperCase();
+      final side = match.group(6)!.toUpperCase() == 'B' ? 'buy' : 'sell';
+      final exchange = match.group(7)!.toUpperCase();
+      final quantity = double.tryParse(match.group(8)!.replaceAll(',', ''));
+      final numericColumns = numberPattern
+          .allMatches(match.group(9)!)
+          .map((value) => value
+              .group(0)!
+              .replaceAll(',', '')
+              .replaceAll('(', '')
+              .replaceAll(')', ''))
+          .toList();
+      final priceIndex = grossRateFirst ? 0 : 1;
+      final price = numericColumns.length > priceIndex
+          ? double.tryParse(numericColumns[priceIndex])
+          : null;
+      if (symbol.isEmpty ||
+          quantity == null ||
+          !quantity.isFinite ||
+          quantity <= 0 ||
+          price == null ||
+          !price.isFinite ||
+          price <= 0) {
+        skipped.add('Trade ' + tradeId + ': invalid security, quantity or execution price.');
+        continue;
+      }
+      final reference = exchange + '::' + symbol + '::' + tradeId;
+      if (!seen.add(reference)) {
+        skipped.add('Trade ' + tradeId + ': duplicate contract-note trade row.');
+        continue;
+      }
+      final timeParts = executionTimeText.split(':').map(int.parse).toList();
+      final executionTime = DateTime(
+        year,
+        month,
+        day,
+        timeParts[0],
+        timeParts[1],
+        timeParts[2],
+      );
+      trades.add(ImportedTrade(
+        symbol: symbol,
+        isin: isinMatch.group(0)!.toUpperCase(),
+        tradeDate: tradeDate,
+        exchange: exchange,
+        segment: 'EQ',
+        series: 'EQ',
+        side: side,
+        quantity: quantity,
+        price: price,
+        tradeId: tradeId,
+        orderId: orderId,
+        executionTime: executionTime,
+      ));
+    }
+    if (trades.isEmpty) {
+      throw FormatException(
+        skipped.isEmpty
+            ? 'No supported equity trade rows were found in Annexure A.'
+            : 'No valid equity trades were found. ' + skipped.join(' '),
+      );
+    }
+    final orderedTrades = trades.asMap().entries.toList()
+      ..sort((a, b) {
+        final byTime = a.value.executionTime!.compareTo(b.value.executionTime!);
+        return byTime != 0 ? byTime : a.key.compareTo(b.key);
+      });
+    trades
+      ..clear()
+      ..addAll(orderedTrades.map((entry) => entry.value));
+    return TradebookImport(
+      trades: trades,
+      positions: _buildPositions(trades),
+      fromDate: tradeDate,
+      toDate: tradeDate,
+      skippedRowDetails: skipped,
+      hasPerTradeCharges: false,
+    );
+  }
+
+  /// Parses a broker CSV export through the same validated workbook pipeline.
   /// CSV values are kept as text so dates, identifiers and leading zeros are
   /// not silently converted by the CSV decoder.
   static TradebookImport parseCsv(Uint8List bytes) {

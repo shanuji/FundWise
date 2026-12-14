@@ -349,6 +349,40 @@ class _PortfolioPageState extends State<PortfolioPage> {
         'company_name': position.symbol,
         'isin': position.isin.isEmpty ? null : position.isin,
       }).toList();
+      // Preflight all manually recorded rebalance fills before the atomic
+      // rebuild. This is read-only; the transaction below repeats the same
+      // checks while holding the database write transaction.
+      final reconciliation = await _ledger.previewTradebookReconciliation(
+        basketId: basketId,
+        trades: ledgerTrades,
+      );
+      final trackedFills = reconciliation['tracked_fills'] as int;
+      final matchedFills = reconciliation['matched_fills'] as int;
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Reconciliation preflight'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Saved rebalance fills: $trackedFills'),
+              Text('Unique broker matches: $matchedFills'),
+              const SizedBox(height: 10),
+              Text(trackedFills == 0
+                  ? 'No saved rebalance fills need relinking.'
+                  : 'Every saved rebalance fill has one exact broker trade match.'),
+              const SizedBox(height: 8),
+              const Text('No holdings or transaction records have been changed yet. The final rebuild is atomic and will repeat these checks before committing.'),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Confirm rebuild')),
+          ],
+        ),
+      );
+      if (proceed != true) return;
       final importedCount = await _ledger.replaceBasketFromTradebook(
         basketId: basketId,
         trades: ledgerTrades,

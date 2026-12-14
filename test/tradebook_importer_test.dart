@@ -16,6 +16,44 @@ void _appendRow(Sheet sheet, List<Object> values) {
 }
 
 void main() {
+  test('parses current Zerodha PDF Annexure A using net rate, not brokerage', () {
+    const pdfText = '''
+CONTRACT NOTE CUM TAX INVOICE
+Trade Date: 11/04/2025
+Annexure A
+Order No Order Time Trade No Trade Time Security / Contract Description
+Buy(B) / Sell(S) Exchange Quantity Brokerage Net Rate per Unit Net Total
+1300000067294192 15:22:53 607778915 15:29:38 ZEEL-EQ/INE256A01028 B NSE 290 0.0000 116.60 (33814.00)
+''';
+
+    final imported = TradebookImport.parseZerodhaContractNoteText(pdfText);
+    expect(imported.trades, hasLength(1));
+    expect(imported.trades.single.symbol, 'ZEEL');
+    expect(imported.trades.single.isin, 'INE256A01028');
+    expect(imported.trades.single.side, 'buy');
+    expect(imported.trades.single.quantity, 290);
+    // Brokerage is zero here; the actual execution price is the net-rate
+    // column. The parser must never mistake the brokerage column for price.
+    expect(imported.trades.single.price, 116.60);
+    expect(imported.trades.single.tradeId, '607778915');
+    expect(imported.hasPerTradeCharges, isFalse);
+    expect(imported.positions.single.netQuantity, 290);
+  });
+
+  test('uses gross trade price when the older PDF layout labels that column', () {
+    const pdfText = '''
+CONTRACT NOTE CUM TAX INVOICE
+Trade Date: 01/01/2026
+ANNEXURE A
+Gross Rate/Trade Price Per Unit Brokerage per Unit Net Rate per Unit Net Total
+1300000067294192 09:30:00 607778916 09:30:01 ABC-EQ/INE000A01000 B NSE 10 100.00 0.00 100.00 (1000.00)
+''';
+
+    final imported = TradebookImport.parseZerodhaContractNoteText(pdfText);
+    expect(imported.trades.single.symbol, 'ABC');
+    expect(imported.trades.single.price, 100);
+  });
+
   test('fallback source references remain unique for same-time fills without broker IDs', () {
     final first = ImportedTrade(
       symbol: 'ABC',

@@ -191,7 +191,6 @@ class TradebookImport {
     final seen = <String>{};
     for (final match in rowPattern.allMatches(text)) {
       final orderId = match.group(1)!;
-      final orderTime = match.group(2)!;
       final tradeId = match.group(3)!;
       final executionTimeText = match.group(4)!;
       final description = match.group(5)!

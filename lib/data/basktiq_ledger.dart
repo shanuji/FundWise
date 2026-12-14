@@ -779,6 +779,19 @@ class BasktIqLedger {
     final db = await database;
     await db.transaction((txn) async {
       await _requireBasket(txn, basketId);
+      final trackedFills = await txn.rawQuery(
+        '''SELECT f.source_trade_id
+           FROM rebalance_plan_fills f
+           INNER JOIN rebalance_plans p ON p.id = f.plan_id
+           WHERE p.basket_id = ?
+           LIMIT 1''',
+        [basketId],
+      );
+      if (trackedFills.isNotEmpty) {
+        throw StateError(
+          'This basket has broker-confirmed rebalance fills. Use the full tradebook reconciliation flow so execution history can be matched and relinked safely.',
+        );
+      }
       await txn.delete('ledger_transactions',
           where: 'basket_id = ?', whereArgs: [basketId]);
       await txn.delete('basket_holdings',

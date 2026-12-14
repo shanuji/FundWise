@@ -22,7 +22,7 @@ class BasktIqLedger {
     final root = await getDatabasesPath();
     final db = await openDatabase(
       p.join(root, 'basktiq_ledger.db'),
-      version: 4,
+      version: 5,
       onCreate: _createSchema,
       onUpgrade: _upgradeSchema,
       onConfigure: (db) async {
@@ -244,6 +244,16 @@ class BasktIqLedger {
         )
       ''');
       await db.execute('CREATE INDEX idx_rebalance_fills_plan ON rebalance_plan_fills(plan_id, symbol, exchange, side)');
+    }
+    if (oldVersion < 5) {
+      await db.execute('''
+        CREATE TABLE cash_reservations (
+          plan_id TEXT PRIMARY KEY,
+          reserved_amount REAL NOT NULL CHECK (reserved_amount >= 0),
+          remaining_amount REAL NOT NULL CHECK (remaining_amount >= 0),
+          FOREIGN KEY (plan_id) REFERENCES rebalance_plans(id)
+        )
+      ''');
     }
   }
 
@@ -833,20 +843,35 @@ class BasktIqLedger {
       final backupVersion = versionRows.isEmpty
           ? 0
           : (versionRows.first.values.first as num).toInt();
-      if (backupVersion < 1 || backupVersion > 4) {
+      if (backupVersion < 1 || backupVersion > 5) {
         throw FormatException('Unsupported BasktIQ database version: $backupVersion.');
       }
       final integrity = await candidate.rawQuery('PRAGMA integrity_check');
       if (integrity.isEmpty || integrity.first.values.first != 'ok') {
         throw const FormatException('Backup database failed SQLite integrity validation.');
       }
+      await candidate.execute('PRAGMA foreign_keys = ON');
+      final foreignKeyViolations =
+          await candidate.rawQuery('PRAGMA foreign_key_check');
+      if (foreignKeyViolations.isNotEmpty) {
+        throw const FormatException('Backup database contains broken foreign-key references.');
+      }
       final tables = await candidate.rawQuery(
         "SELECT name FROM sqlite_master WHERE type = 'table'");
       final names = tables.map((row) => row['name']).toSet();
-      if (!names.contains('baskets') || !names.contains('ledger_transactions') ||
-          !names.contains('basket_holdings') || !names.contains('securities') ||
-          !names.contains('wallet_entries')) {
-        throw const FormatException('Backup database is missing required BasktIQ tables.');
+      final requiredTables = <String>{
+        'baskets',
+        'ledger_transactions',
+        'basket_holdings',
+        'securities',
+        'wallet_entries',
+        if (backupVersion >= 2) 'basket_targets',
+        if (backupVersion >= 3) 'rebalance_plan_lines',
+        if (backupVersion >= 4) 'rebalance_plan_fills',
+        if (backupVersion >= 5) 'cash_reservations',
+      };
+      if (!names.containsAll(requiredTables)) {
+        throw const FormatException('Backup database is missing required BasktIQ tables for its schema version.');
       }
     } catch (_) {
       if (candidate != null) await candidate.close();

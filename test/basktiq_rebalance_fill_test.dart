@@ -292,7 +292,7 @@ void main() {
     );
     expect(await ledger.basketHoldings('PDF-DAY'), hasLength(1));
     expect((await ledger.basketHoldings('PDF-DAY')).single['quantity'], 6);
-    expect(await ledger.basketTransactions('PDF-DAY'), hasLength(beforeFailedBatch));
+    expect(await ledger.basketTransactions('PDF-DAY'), hasLength(beforeFailedBatch.length));
   });
 
   test('tradebook reconciliation mismatch rolls back without changing holdings', () async {

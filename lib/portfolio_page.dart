@@ -762,12 +762,14 @@ class _PortfolioPageState extends State<PortfolioPage> {
       TradePerformanceEngine.calculate(
         transactions: _transactions.values.expand((rows) => rows).toList(),
         endingMarketValue: marketValue,
+        valuationDate: _quotesUpdatedAt ?? DateTime.now(),
       );
 
   TradePerformance _performance(String basketId, double? marketValue) =>
       TradePerformanceEngine.calculate(
         transactions: _transactions[basketId] ?? const [],
         endingMarketValue: marketValue,
+        valuationDate: _quotesUpdatedAt ?? DateTime.now(),
       );
 
   Widget _metric(String label, String value, {Color? color}) => Column(

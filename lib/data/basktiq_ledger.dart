@@ -602,7 +602,16 @@ class BasktIqLedger {
     required List<Map<String, Object?>> trades,
   }) async {
     final db = await database;
-    await _requireBasket(db, basketId);
+    final basketRows = await db.query(
+      'baskets',
+      columns: ['id'],
+      where: 'id = ?',
+      whereArgs: [basketId],
+      limit: 1,
+    );
+    if (basketRows.isEmpty) {
+      throw StateError('Basket $basketId does not exist.');
+    }
     final trackedFills = await db.rawQuery(
       '''SELECT f.* FROM rebalance_plan_fills f
          INNER JOIN rebalance_plans p ON p.id = f.plan_id

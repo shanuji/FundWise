@@ -194,6 +194,46 @@ void main() {
       executedAt: now,
     );
 
+    final matchingTrade = {
+      'transaction_id': 'IMPORT-MATCH-2',
+      'source_trade_id': 'LOCAL-IMPORT-REF-2',
+      'broker_trade_id': 'BROKER-TRADE-2',
+      'symbol': 'RELIANCE',
+      'exchange': 'NSE',
+      'side': 'BUY',
+      'quantity': 1,
+      'price': 101.0,
+      'charges': 1.0,
+      'executed_at': now,
+    };
+    final preview = await ledger.previewTradebookReconciliation(
+      basketId: 'B2',
+      trades: [matchingTrade],
+    );
+    expect(preview, {
+      'tracked_fills': 1,
+      'matched_fills': 1,
+      'all_matched': true,
+    });
+
+    // Preview is strictly read-only: holdings, fills and ledger entries remain
+    // untouched even when the uploaded tradebook is a valid match.
+    expect((await ledger.basketHoldings('B2')).single['quantity'], 11);
+    expect((await ledger.rebalancePlanFills('P2')).single['transaction_id'],
+        'FILL-2');
+    expect((await ledger.basketTransactions('B2'))
+        .where((row) => row['id'] == 'FILL-2'), hasLength(1));
+
+    await expectLater(
+      ledger.previewTradebookReconciliation(
+        basketId: 'B2',
+        trades: [
+          {...matchingTrade, 'broker_trade_id': 'WRONG-TRADE'},
+        ],
+      ),
+      throwsA(isA<StateError>()),
+    );
+
     await expectLater(
       ledger.replaceBasketFromTradebook(
         basketId: 'B2',

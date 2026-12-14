@@ -203,7 +203,7 @@ class TradebookImport {
       r'(\d{5,12})\s+(\d{2}:\d{2}:\d{2})\s+'
       r'([A-Z0-9&._\-\s]+?/\s*INE[A-Z0-9]{9})\s+'
       r'([BS])\s+(NSE|BSE)\s+(\d+(?:\.\d+)?)\s+'
-      r'((?:\(?-?[\d,]+(?:\.\d+)?\)?\s*){2,5})',
+      r'((?:\(?-?[\d,]+(?:\.\d+)?\)?[ \t]*){2,5})',
       caseSensitive: false,
     );
     final numberPattern = RegExp(r'\(?-?[\d,]+(?:\.\d+)?\)?');

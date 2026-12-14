@@ -78,6 +78,29 @@ String buildTradebookSourceReference({
       '${sourceRowIndex.toString().padLeft(8, '0')}';
 }
 
+/// Creates a transaction ID that remains unique across daily contract notes.
+/// Full-history imports use stable row sequence IDs because the basket is
+/// rebuilt as one complete set; daily PDFs include date, exchange, symbol and
+/// broker trade ID so later days cannot collide with earlier imports.
+String buildTradebookTransactionId({
+  required String basketId,
+  required ImportedTrade trade,
+  required int sourceRowIndex,
+  bool singleDayContractNote = false,
+}) {
+  if (singleDayContractNote) {
+    final date = trade.tradeDate.toIso8601String().split('T').first;
+    final exchange = trade.exchange.trim().isEmpty
+        ? 'NSE'
+        : trade.exchange.trim().toUpperCase();
+    final symbol = trade.symbol.trim().toUpperCase();
+    return 'CN-' + basketId + '-' + date + '-' + exchange + '-' +
+        symbol + '-' + trade.tradeId.trim();
+  }
+  return 'HIST-' + basketId + '-' +
+      sourceRowIndex.toString().padLeft(8, '0');
+}
+
 class ImportedPosition {
   final String symbol;
   final String exchange;

@@ -17,7 +17,7 @@ void _appendRow(Sheet sheet, List<Object> values) {
 
 void main() {
   test('fallback source references remain unique for same-time fills without broker IDs', () {
-    const first = ImportedTrade(
+    final first = ImportedTrade(
       symbol: 'ABC',
       isin: '',
       tradeDate: DateTime(2026, 1, 1),
@@ -31,7 +31,7 @@ void main() {
       orderId: '',
       executionTime: DateTime(2026, 1, 1, 10, 15, 30),
     );
-    const second = ImportedTrade(
+    final second = ImportedTrade(
       symbol: 'ABC',
       isin: '',
       tradeDate: DateTime(2026, 1, 1),

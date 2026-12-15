@@ -54,6 +54,21 @@ class ImportedTrade {
       );
 }
 
+bool _sameImportedTrade(ImportedTrade a, ImportedTrade b) =>
+    a.symbol == b.symbol &&
+    a.isin == b.isin &&
+    a.tradeDate == b.tradeDate &&
+    a.exchange == b.exchange &&
+    a.segment == b.segment &&
+    a.series == b.series &&
+    a.side == b.side &&
+    a.quantity == b.quantity &&
+    a.price == b.price &&
+    a.charges == b.charges &&
+    a.tradeId == b.tradeId &&
+    a.orderId == b.orderId &&
+    a.executionTime == b.executionTime;
+
 /// Builds a stable, basket-scoped source reference for an imported trade.
 /// When the broker omits a trade ID, the source row index is included as a
 /// final disambiguator so multiple fills at the same timestamp never collide.
@@ -224,7 +239,7 @@ class TradebookImport {
     final numberPattern = RegExp(r'\(?-?[\d,]+(?:\.\d+)?\)?');
     final trades = <ImportedTrade>[];
     final skipped = <String>[];
-    final seen = <String>{};
+    final seen = <String, ImportedTrade>{}
     for (final match in rowPattern.allMatches(text)) {
       final orderId = match.group(1)!;
       final tradeId = match.group(3)!;
@@ -275,10 +290,6 @@ class TradebookImport {
         continue;
       }
       final reference = exchange + '::' + symbol + '::' + tradeId;
-      if (!seen.add(reference)) {
-        skipped.add('Trade ' + tradeId + ': duplicate contract-note trade row.');
-        continue;
-      }
       final timeParts = executionTimeText.split(':').map(int.parse).toList();
       final executionTime = DateTime(
         year,
@@ -288,7 +299,7 @@ class TradebookImport {
         timeParts[1],
         timeParts[2],
       );
-      trades.add(ImportedTrade(
+      final candidate = ImportedTrade(
         symbol: symbol,
         isin: isinMatch.group(0)!.toUpperCase(),
         tradeDate: tradeDate,
@@ -301,7 +312,19 @@ class TradebookImport {
         tradeId: tradeId,
         orderId: orderId,
         executionTime: executionTime,
-      ));
+      );
+      final previous = seen[reference];
+      if (previous != null) {
+        skipped.add(
+          'Trade ' + tradeId + ': ' +
+          (_sameImportedTrade(previous, candidate)
+              ? 'exact duplicate contract-note trade row.'
+              : 'conflicting duplicate contract-note reference.'),
+        );
+        continue;
+      }
+      seen[reference] = candidate;
+      trades.add(candidate);
     }
     if (trades.isEmpty) {
       throw FormatException(
@@ -456,7 +479,7 @@ class TradebookImport {
     final trades = <ImportedTrade>[];
     final skippedRowDetails = <String>[];
     var completePerTradeCharges = sections.every((s) => s.headers.containsKey('charges'));
-    final seenTradeReferences = <String>{};
+    final seenTradeReferences = <String, ImportedTrade>{}
     for (final section in sections) {
       String value(List<Data?> row, String key) {
         final index = section.headers[key];
@@ -513,16 +536,7 @@ class TradebookImport {
             ? 'NSE'
             : value(row, 'exchange').trim().toUpperCase();
         final tradeId = value(row, 'trade id');
-        if (tradeId.isNotEmpty) {
-          final reference = '${date!.toIso8601String().split('T').first}::${exchange}::${symbol}::${tradeId}';
-          if (!seenTradeReferences.add(reference)) {
-            skippedRowDetails.add(
-              '${section.sheetName} row ${rowIndex + 1}: duplicate trade reference ${tradeId} for ${exchange}:${symbol}',
-            );
-            continue;
-          }
-        }
-        trades.add(ImportedTrade(
+        final candidate = ImportedTrade(
           symbol: symbol,
           isin: value(row, 'isin'),
           tradeDate: date!,
@@ -536,7 +550,23 @@ class TradebookImport {
           tradeId: tradeId,
           orderId: value(row, 'order id'),
           executionTime: parseExecutionTime(value(row, 'order execution time'), date),
-        ));
+        );
+        if (tradeId.isNotEmpty) {
+          final reference = date!.toIso8601String().split('T').first +
+              '::' + exchange + '::' + symbol + '::' + tradeId;
+          final previous = seenTradeReferences[reference];
+          if (previous != null) {
+            skippedRowDetails.add(
+              section.sheetName + ' row ' + (rowIndex + 1).toString() + ': ' +
+              (_sameImportedTrade(previous, candidate)
+                  ? 'exact duplicate trade reference ' + tradeId + ' for ' + exchange + ':' + symbol
+                  : 'conflicting duplicate trade reference ' + tradeId + ' for ' + exchange + ':' + symbol),
+            );
+            continue;
+          }
+          seenTradeReferences[reference] = candidate;
+        }
+        trades.add(candidate);
       }
     }
     if (trades.isEmpty) {

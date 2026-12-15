@@ -20,7 +20,7 @@ void main() {
     expect(
       areTradebookSkippedRowsSafeToIgnore([
         'Trades row 8: non-equity segment NFO; BasktIQ imports cash equities only',
-        'Trades row 9: duplicate trade reference T-1 for NSE:ABC',
+        'Trades row 9: exact duplicate trade reference T-1 for NSE:ABC',
       ]),
       isTrue,
     );

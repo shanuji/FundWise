@@ -38,6 +38,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
   final Map<String, List<Map<String, Object?>>> _targets = {};
   final Map<String, bool> _showChanges = {};
   final Map<String, double> _prices = {};
+  final Map<String, DateTime> _quoteTimes = {};
   bool _loading = true;
   bool _quotesLoading = false;
   String? _error;
@@ -101,6 +102,15 @@ class _PortfolioPageState extends State<PortfolioPage> {
             entry.key: entry.value.toList(),
         });
         if (!mounted) return;
+        final quoteTimes = <String, DateTime>{
+          for (final entry in quotes.entries)
+            entry.key: entry.value.fetchedAt,
+        };
+        final valuationTimestamp = quoteTimes.isEmpty
+            ? null
+            : quoteTimes.values.reduce(
+                (oldest, value) => value.isBefore(oldest) ? value : oldest,
+              );
         setState(() {
           _prices
             ..clear()
@@ -108,7 +118,10 @@ class _PortfolioPageState extends State<PortfolioPage> {
               for (final entry in quotes.entries)
                 entry.key: entry.value.price,
             });
-          _quotesUpdatedAt = DateTime.now();
+          _quoteTimes
+            ..clear()
+            ..addAll(quoteTimes);
+          _quotesUpdatedAt = valuationTimestamp;
           _quotesLoading = false;
         });
       } else if (mounted) {
@@ -655,7 +668,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
                 ? 'Refreshing indicative quotes…'
                 : _quotesUpdatedAt == null
                     ? 'No quote refresh has completed. Market value and profit are not estimated without prices.'
-                    : 'Indicative Yahoo Finance NSE/BSE prices (unofficial). Last checked ${TimeOfDay.fromDateTime(_quotesUpdatedAt!).format(context)}. Verify prices with your broker.',
+                    : 'Indicative Yahoo Finance NSE/BSE prices (unofficial). Valuation uses the oldest source quote timestamp: ${_quotesUpdatedAt!.toLocal().toString().substring(0, 16)}. Quotes older than 24 hours are flagged; verify prices with your broker.',
             style: const TextStyle(fontSize: 11, color: Color(0xFF58738B), height: 1.4),
           ),
         ],
@@ -813,7 +826,11 @@ class _PortfolioPageState extends State<PortfolioPage> {
                   final exchange = (line['exchange']?.toString() ?? 'NSE').toUpperCase();
                   // Exchange is part of the quote key; NSE and BSE symbols
                   // remain isolated even when their ticker text is identical.
-                  final price = _prices[_quoteKey(exchange, symbol)];
+                  final quoteKey = _quoteKey(exchange, symbol);
+                  final price = _prices[quoteKey];
+                  final quoteAt = _quoteTimes[quoteKey];
+                  final quoteIsStale = quoteAt == null ||
+                      DateTime.now().difference(quoteAt) > const Duration(hours: 24);
                   final cost = (line['average_cost'] as num).toDouble();
                   final allBasketPricesAvailable = lines.every((row) =>
                     _prices[_quoteKey((row['exchange']?.toString() ?? 'NSE'), row['symbol'].toString())] != null);
@@ -839,6 +856,16 @@ class _PortfolioPageState extends State<PortfolioPage> {
                       Expanded(flex: 6, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text('${line['company_name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _blue, fontWeight: FontWeight.w700)),
                         Text('$symbol • $exchange • Avg ${_money(cost)} • LTP ${price == null ? '—' : _money(price)}', style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+                        if (price != null)
+                          Text(
+                            quoteAt == null
+                                ? 'Quote timestamp unavailable'
+                                : 'Source time: ${quoteAt.toLocal().toString().substring(0, 16)}${quoteIsStale ? ' · older than 24h' : ''}',
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: quoteIsStale ? const Color(0xFF9B5B20) : const Color(0xFF71869A),
+                            ),
+                          ),
                       ])),
                       SizedBox(width: 42, child: Text('$quantity', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700))),
                       SizedBox(width: 64, child: Text(

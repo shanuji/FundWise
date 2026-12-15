@@ -75,6 +75,29 @@ Buy(B) / Sell(S) Exchange Quantity Brokerage Net Rate per Unit Net Total
     expect(imported.positions, hasLength(2));
   });
 
+  test('conflicting duplicate contract-note references are not safe to ignore', () {
+    const pdfText = '''
+CONTRACT NOTE CUM TAX INVOICE
+Trade Date: 11/04/2025
+Annexure A
+Order No Order Time Trade No Trade Time Security / Contract Description
+Buy(B) / Sell(S) Exchange Quantity Brokerage Net Rate per Unit Net Total
+1300000067294192 15:22:53 607778915 15:29:38 ABC-EQ/INE000A01000 B NSE 10 0.0000 100.00 1000.00
+1300000067294193 15:23:53 607778915 15:30:38 ABC-EQ/INE000A01000 B NSE 11 0.0000 100.00 1100.00
+''';
+
+    final imported = TradebookImport.parseZerodhaContractNoteText(pdfText);
+    expect(imported.trades, hasLength(1));
+    expect(
+      imported.skippedRowDetails.single,
+      contains('conflicting duplicate contract-note reference'),
+    );
+    expect(
+      areTradebookSkippedRowsSafeToIgnore(imported.skippedRowDetails),
+      isFalse,
+    );
+  });
+
   test('uses gross trade price when the older PDF layout labels that column', () {
     const pdfText = '''
 CONTRACT NOTE CUM TAX INVOICE
@@ -391,6 +414,10 @@ Gross Rate/Trade Price Per Unit Brokerage per Unit Net Rate per Unit Net Total
     expect(imported.positions.single.netQuantity, 10);
     expect(imported.skippedRows, 1);
     expect(imported.skippedRowDetails.single, contains('exact duplicate trade reference DUP-1'));
+    expect(
+      areTradebookSkippedRowsSafeToIgnore(imported.skippedRowDetails),
+      isTrue,
+    );
   });
 
   test('flags derivative rows instead of importing them as equity holdings', () {

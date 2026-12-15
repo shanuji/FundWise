@@ -274,26 +274,56 @@ class _PortfolioPageState extends State<PortfolioPage> {
       } else {
         throw const FormatException('Choose a CSV, Excel or Zerodha contract-note PDF.');
       }
+      final isContractNotePdf = extension == 'pdf';
       if (imported.skippedRows > 0) {
-        await showDialog<void>(
+        // Only known non-equity rows and exact duplicate rows are safe to
+        // ignore. A malformed equity row could change holdings or P&L, so a
+        // full-history rebuild must stop until the source file is corrected.
+        final safeSkippedRows = imported.skippedRowDetails.every((detail) {
+          final separator = detail.indexOf(':');
+          if (separator < 0) return false;
+          final issues = detail.substring(separator + 1).trim().split(', ');
+          return issues.every((issue) =>
+              issue.startsWith('non-equity segment ') ||
+              issue.startsWith('duplicate trade reference ') ||
+              issue == 'duplicate contract-note trade row.');
+        });
+        final proceedWithValidRows = await showDialog<bool>(
           context: context,
           builder: (dialogContext) => AlertDialog(
-            title: Text('Tradebook needs attention (${imported.skippedRows} rows)'),
+            title: Text('Import review · \${imported.skippedRows} skipped rows'),
             content: SizedBox(
               width: double.maxFinite,
               child: SingleChildScrollView(
-                child: SelectableText(imported.skippedRowDetails.join('\n')),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('\${imported.trades.length} valid cash-equity fills were parsed.'),
+                    const SizedBox(height: 8),
+                    Text(safeSkippedRows
+                        ? 'These rows are recognised non-equity entries or exact duplicates. They do not need to be added to the cash-equity ledger.'
+                        : 'At least one row may be a malformed equity trade. Importing a partial full-history file could produce incorrect holdings and P&L, so correct the source file before continuing.'),
+                    const SizedBox(height: 10),
+                    SelectableText(imported.skippedRowDetails.join('\n')),
+                  ],
+                ),
               ),
             ),
             actions: [
-              FilledButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Close and fix file'),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel import'),
               ),
+              if (safeSkippedRows)
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                  child: const Text('Continue with valid fills'),
+                ),
             ],
           ),
         );
-        return;
+        if (proceedWithValidRows != true) return;
       }
       if (!imported.hasPerTradeCharges) {
         final chargesController = TextEditingController();
@@ -328,7 +358,6 @@ class _PortfolioPageState extends State<PortfolioPage> {
         if (totalCharges == null) return;
         imported = imported.withTotalCharges(totalCharges);
       }
-      final isContractNotePdf = extension == 'pdf';
       if (!isContractNotePdf &&
           imported.positions.any((p) => p.netQuantity < -0.000001)) {
         throw const FormatException('Net short positions are not supported for long-only basket reconciliation. No data was changed.');

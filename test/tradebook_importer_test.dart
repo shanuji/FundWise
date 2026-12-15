@@ -42,6 +42,12 @@ void main() {
       ]),
       isTrue,
     );
+    expect(
+      areTradebookSkippedRowsSafeToIgnore([
+        'Trades row 9: duplicate trade reference T-1 for NSE:ABC',
+      ]),
+      isFalse,
+    );
   });
 
   test('parses current Zerodha PDF Annexure A using net rate, not brokerage', () {

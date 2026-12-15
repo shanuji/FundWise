@@ -111,12 +111,13 @@ class YahooNsePriceProvider {
           : double.tryParse('$rawPrice');
       if (price == null || !price.isFinite || price <= 0) return null;
       final rawTime = meta['regularMarketTime'];
-      final fetchedAt = rawTime is num
-          ? DateTime.fromMillisecondsSinceEpoch(
-              rawTime.toInt() * 1000,
-              isUtc: true,
-            ).toLocal()
-          : DateTime.now();
+      // Never stamp a quote with the device clock when Yahoo omits its
+      // exchange timestamp; that would make an old price look current.
+      if (rawTime is! num) return null;
+      final fetchedAt = DateTime.fromMillisecondsSinceEpoch(
+        rawTime.toInt() * 1000,
+        isUtc: true,
+      ).toLocal();
       return BasketPrice(
         symbol: symbol,
         price: price,

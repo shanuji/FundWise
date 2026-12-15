@@ -325,6 +325,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
         );
         if (proceedWithValidRows != true) return;
       }
+      final ignoredRows = imported.skippedRows;
       if (!imported.hasPerTradeCharges) {
         final chargesController = TextEditingController();
         final totalCharges = await showDialog<double>(
@@ -493,7 +494,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                'Added $importedCount contract-note fills to $basketName. Existing history was retained.',
+                'Added $importedCount contract-note fills to $basketName. Existing history was retained.${ignoredRows > 0 ? ' $ignoredRows recognised non-equity/duplicate rows were ignored.' : ''}',
               ),
             ),
           );
@@ -541,7 +542,13 @@ class _PortfolioPageState extends State<PortfolioPage> {
         positions: positions,
       );
       await _refresh();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Rebuilt $basketName from $importedCount fills. Holdings now match the uploaded tradebook quantities.')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(
+            'Rebuilt $basketName from $importedCount fills. Holdings now match the uploaded tradebook quantities.${ignoredRows > 0 ? ' $ignoredRows recognised non-equity/duplicate rows were ignored.' : ''}',
+          ),
+        ));
+      }
     } catch (error) {
       // replaceBasketFromTradebook is one SQLite transaction and rolls back
       // internally. Avoid exporting/restoring the entire database here:

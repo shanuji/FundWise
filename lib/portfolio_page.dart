@@ -291,7 +291,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
         final proceedWithValidRows = await showDialog<bool>(
           context: context,
           builder: (dialogContext) => AlertDialog(
-            title: Text('Import review · \${imported.skippedRows} skipped rows'),
+            title: Text('Import review · ${imported.skippedRows} skipped rows'),
             content: SizedBox(
               width: double.maxFinite,
               child: SingleChildScrollView(
@@ -299,7 +299,7 @@ class _PortfolioPageState extends State<PortfolioPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('\${imported.trades.length} valid cash-equity fills were parsed.'),
+                    Text('${imported.trades.length} valid cash-equity fills were parsed.'),
                     const SizedBox(height: 8),
                     Text(safeSkippedRows
                         ? 'These rows are recognised non-equity entries or exact duplicates. They do not need to be added to the cash-equity ledger.'

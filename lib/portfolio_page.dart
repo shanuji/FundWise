@@ -279,15 +279,9 @@ class _PortfolioPageState extends State<PortfolioPage> {
         // Only known non-equity rows and exact duplicate rows are safe to
         // ignore. A malformed equity row could change holdings or P&L, so a
         // full-history rebuild must stop until the source file is corrected.
-        final safeSkippedRows = imported.skippedRowDetails.every((detail) {
-          final separator = detail.indexOf(':');
-          if (separator < 0) return false;
-          final issues = detail.substring(separator + 1).trim().split(', ');
-          return issues.every((issue) =>
-              issue.startsWith('non-equity segment ') ||
-              issue.startsWith('duplicate trade reference ') ||
-              issue == 'duplicate contract-note trade row.');
-        });
+        final safeSkippedRows = areTradebookSkippedRowsSafeToIgnore(
+          imported.skippedRowDetails,
+        );
         final proceedWithValidRows = await showDialog<bool>(
           context: context,
           builder: (dialogContext) => AlertDialog(

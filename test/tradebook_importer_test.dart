@@ -38,7 +38,7 @@ void main() {
     );
     expect(
       areTradebookSkippedRowsSafeToIgnore([
-        'Trade T-1: duplicate contract-note trade row.',
+        'Trade T-1: exact duplicate contract-note trade row.',
       ]),
       isTrue,
     );

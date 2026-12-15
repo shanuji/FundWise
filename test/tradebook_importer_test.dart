@@ -16,6 +16,34 @@ void _appendRow(Sheet sheet, List<Object> values) {
 }
 
 void main() {
+  test('only recognised non-equity and duplicate rows may be ignored', () {
+    expect(
+      areTradebookSkippedRowsSafeToIgnore([
+        'Trades row 8: non-equity segment NFO; BasktIQ imports cash equities only',
+        'Trades row 9: duplicate trade reference T-1 for NSE:ABC',
+      ]),
+      isTrue,
+    );
+    expect(
+      areTradebookSkippedRowsSafeToIgnore([
+        'Trades row 8: non-equity segment NFO; BasktIQ imports cash equities only, invalid price',
+      ]),
+      isFalse,
+    );
+    expect(
+      areTradebookSkippedRowsSafeToIgnore([
+        'Trades row 8: invalid trade date',
+      ]),
+      isFalse,
+    );
+    expect(
+      areTradebookSkippedRowsSafeToIgnore([
+        'Trade T-1: duplicate contract-note trade row.',
+      ]),
+      isTrue,
+    );
+  });
+
   test('parses current Zerodha PDF Annexure A using net rate, not brokerage', () {
     const pdfText = '''
 CONTRACT NOTE CUM TAX INVOICE

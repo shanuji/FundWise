@@ -123,8 +123,8 @@ bool areTradebookSkippedRowsSafeToIgnore(List<String> details) {
     final issues = detail.substring(separator + 1).trim().split(', ');
     return issues.every((issue) =>
         issue.startsWith('non-equity segment ') ||
-        issue.startsWith('duplicate trade reference ') ||
-        issue == 'duplicate contract-note trade row.');
+        issue.startsWith('exact duplicate trade reference ') ||
+        issue == 'exact duplicate contract-note trade row.');
   });
 }
 

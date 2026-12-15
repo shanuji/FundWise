@@ -239,7 +239,7 @@ class TradebookImport {
     final numberPattern = RegExp(r'\(?-?[\d,]+(?:\.\d+)?\)?');
     final trades = <ImportedTrade>[];
     final skipped = <String>[];
-    final seen = <String, ImportedTrade>{}
+    final seen = <String, ImportedTrade>{};
     for (final match in rowPattern.allMatches(text)) {
       final orderId = match.group(1)!;
       final tradeId = match.group(3)!;
@@ -479,7 +479,7 @@ class TradebookImport {
     final trades = <ImportedTrade>[];
     final skippedRowDetails = <String>[];
     var completePerTradeCharges = sections.every((s) => s.headers.containsKey('charges'));
-    final seenTradeReferences = <String, ImportedTrade>{}
+    final seenTradeReferences = <String, ImportedTrade>{};
     for (final section in sections) {
       String value(List<Data?> row, String key) {
         final index = section.headers[key];

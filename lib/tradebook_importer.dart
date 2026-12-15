@@ -98,6 +98,21 @@ String buildTradebookTransactionId({
       sourceRowIndex.toString().padLeft(8, '0');
 }
 
+/// Returns true only when skipped rows are known to be irrelevant to the
+/// cash-equity ledger or exact duplicates. Any malformed/ambiguous row blocks
+/// a full-history rebuild because it could change holdings or realised P&L.
+bool areTradebookSkippedRowsSafeToIgnore(List<String> details) {
+  return details.every((detail) {
+    final separator = detail.indexOf(':');
+    if (separator < 0) return false;
+    final issues = detail.substring(separator + 1).trim().split(', ');
+    return issues.every((issue) =>
+        issue.startsWith('non-equity segment ') ||
+        issue.startsWith('duplicate trade reference ') ||
+        issue == 'duplicate contract-note trade row.');
+  });
+}
+
 class ImportedPosition {
   final String symbol;
   final String exchange;

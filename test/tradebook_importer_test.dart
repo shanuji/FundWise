@@ -361,6 +361,24 @@ Gross Rate/Trade Price Per Unit Brokerage per Unit Net Rate per Unit Net Total
     expect(imported.positions.single.realisedPnl, 20);
   });
 
+  test('conflicting duplicate broker references are not safe to ignore', () {
+    final book = Excel.createExcel();
+    final sheet = book['Trades'];
+    _appendRow(sheet, ['Symbol', 'Trade Date', 'Exchange', 'Trade Type', 'Quantity', 'Price', 'Trade ID']);
+    _appendRow(sheet, ['ABC', '2026-01-01', 'NSE', 'buy', 10, 100, 'DUP-CONFLICT']);
+    _appendRow(sheet, ['ABC', '2026-01-01', 'NSE', 'buy', 11, 100, 'DUP-CONFLICT']);
+
+    final imported = TradebookImport.parseXlsx(
+      Uint8List.fromList(book.encode()!),
+    );
+    expect(imported.trades, hasLength(1));
+    expect(imported.skippedRowDetails.single, contains('conflicting duplicate trade reference'));
+    expect(
+      areTradebookSkippedRowsSafeToIgnore(imported.skippedRowDetails),
+      isFalse,
+    );
+  });
+
   test('flags duplicate broker trade IDs instead of double-counting fills', () {
     final book = Excel.createExcel();
     final sheet = book['Trades'];
@@ -372,7 +390,7 @@ Gross Rate/Trade Price Per Unit Brokerage per Unit Net Rate per Unit Net Total
     expect(imported.trades, hasLength(1));
     expect(imported.positions.single.netQuantity, 10);
     expect(imported.skippedRows, 1);
-    expect(imported.skippedRowDetails.single, contains('duplicate trade reference DUP-1'));
+    expect(imported.skippedRowDetails.single, contains('exact duplicate trade reference DUP-1'));
   });
 
   test('flags derivative rows instead of importing them as equity holdings', () {

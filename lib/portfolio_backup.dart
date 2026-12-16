@@ -1,0 +1,91 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Versioned, offline backup for all user-created basket and portfolio data.
+class PortfolioBackup {
+  static const schemaVersion = 1;
+  static const basketKey = 'basktiq_saved_target_baskets';
+  static const holdingsKey = 'basktiq_portfolio_holdings_v1';
+  static const allocationKey = 'basktiq_portfolio_allocations_v1';
+
+  static Future<Uint8List> create() async {
+    final prefs = await SharedPreferences.getInstance();
+    final payload = <String, Object?>{
+      'format': 'basktiq-backup',
+      'schemaVersion': schemaVersion,
+      'createdAt': DateTime.now().toUtc().toIso8601String(),
+      'data': {
+        basketKey: prefs.getString(basketKey) ?? '[]',
+        holdingsKey: prefs.getString(holdingsKey) ?? '[]',
+        allocationKey: prefs.getString(allocationKey) ?? '{}',
+      },
+    };
+    return Uint8List.fromList(utf8.encode(const JsonEncoder.withIndent('  ').convert(payload)));
+  }
+
+  /// Validates the complete backup before writing any preference.
+  /// Missing keys are rejected to avoid silently restoring a partial backup.
+  static Future<void> restore(Uint8List bytes) async {
+    final decoded = jsonDecode(utf8.decode(bytes));
+    if (decoded is! Map) throw const FormatException('Backup must be a JSON object.');
+    if (decoded['format'] != 'basktiq-backup') {
+      throw const FormatException('This file is not a BasktIQ backup.');
+    }
+    if (decoded['schemaVersion'] != schemaVersion) {
+      throw FormatException('Unsupported backup version: ${decoded['schemaVersion']}.');
+    }
+    final data = decoded['data'];
+    if (data is! Map) throw const FormatException('Backup data section is missing.');
+
+    final baskets = _decodeList(data[basketKey], 'saved baskets');
+    final holdings = _decodeList(data[holdingsKey], 'portfolio holdings');
+    final allocations = _decodeMap(data[allocationKey], 'basket allocations');
+
+    for (final basket in baskets) {
+      if (basket is! Map || basket['id'] is! String || basket['name'] is! String) {
+        throw const FormatException('Backup contains an invalid saved basket.');
+      }
+    }
+    for (final holding in holdings) {
+      if (holding is! Map ||
+          holding['symbol'] is! String ||
+          holding['quantity'] is! num ||
+          holding['averageCost'] is! num ||
+          holding['costValue'] is! num ||
+          holding['realisedPnl'] is! num) {
+        throw const FormatException('Backup contains an invalid portfolio holding.');
+      }
+    }
+    for (final entry in allocations.entries) {
+      if (entry.value is! Map) {
+        throw const FormatException('Backup contains invalid basket allocations.');
+      }
+      for (final value in (entry.value as Map).values) {
+        if (value is! num || value < 0 || value % 1 != 0) {
+          throw const FormatException('Backup contains a non-whole or negative allocation.');
+        }
+      }
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(basketKey, jsonEncode(baskets));
+    await prefs.setString(holdingsKey, jsonEncode(holdings));
+    await prefs.setString(allocationKey, jsonEncode(allocations));
+  }
+
+  static List<dynamic> _decodeList(Object? raw, String label) {
+    if (raw is! String) throw FormatException('Backup is missing $label.');
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) throw FormatException('Backup $label must be a list.');
+    return decoded;
+  }
+
+  static Map<String, dynamic> _decodeMap(Object? raw, String label) {
+    if (raw is! String) throw FormatException('Backup is missing $label.');
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) throw FormatException('Backup $label must be an object.');
+    return Map<String, dynamic>.from(decoded);
+  }
+}

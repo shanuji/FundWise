@@ -54,6 +54,14 @@ void main() {
     expect(baskets.map((row) => row['id']), contains('KEEP'));
   });
 
+  test('backup preview reports snapshot counts without changing live data', () async {
+    await ledger.createBasket(id: 'SNAP', name: 'Snapshot', targetsAreValid: false);
+    final snapshot = await ledger.exportDatabaseBytes();
+    await ledger.createBasket(id: 'LIVE', name: 'Live only', targetsAreValid: false);
+    final preview = await ledger.previewDatabaseBytes(snapshot);
+    expect(preview['baskets'], 1);
+    expect((await ledger.listBaskets()).map((row) => row['id']), contains('LIVE'));
+  });
   test('restore replaces data only after validating a complete backup', () async {
     await ledger.createBasket(
       id: 'BACKUP',

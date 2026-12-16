@@ -271,6 +271,25 @@ Gross Rate/Trade Price Per Unit Brokerage per Unit Net Rate per Unit Net Total
     expect(corrected.positions.fold<double>(0, (sum, p) => sum + p.netQuantity), 5);
   });
 
+  test('offers corrections when every cash-equity row is malformed', () {
+    final book = Excel.createExcel();
+    final sheet = book['Trades'];
+    _appendRow(sheet, ['Symbol', 'Trade Date', 'Exchange', 'Trade Type', 'Quantity', 'Price', 'Trade ID']);
+    _appendRow(sheet, ['ABC', 'bad-date', 'NSE', 'BUY', 2, 100, 'ONLY-1']);
+    final parsed = TradebookImport.parseXlsx(Uint8List.fromList(book.encode()!));
+    expect(parsed.trades, isEmpty);
+    expect(parsed.correctionCandidates, hasLength(1));
+    final corrected = parsed.withCorrections([
+      ImportedTrade(
+        symbol: 'ABC', isin: '', tradeDate: DateTime(2026, 1, 1),
+        exchange: 'NSE', segment: 'EQ', series: 'EQ', side: 'buy',
+        quantity: 2, price: 100, tradeId: 'ONLY-1', orderId: '',
+        executionTime: null,
+      ),
+    ]);
+    expect(corrected.trades, hasLength(1));
+    expect(corrected.skippedRows, 0);
+  });
   test('correcting a row with missing charges requires aggregate charge review', () {
     final book = Excel.createExcel();
     final sheet = book['Trades'];

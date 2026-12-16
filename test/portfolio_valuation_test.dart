@@ -28,4 +28,32 @@ void main() {
       expect(result.unpricedCount, 2);
     });
   });
+
+  group('PortfolioBasketValuation', () {
+    test('values allocated shares using average cost basis', () {
+      final result = PortfolioBasketValuation.calculate(const [
+        PortfolioBasketHoldingInput(allocatedQuantity: 4, averageCost: 100, marketPrice: 125),
+        PortfolioBasketHoldingInput(allocatedQuantity: 2, averageCost: 50, marketPrice: 45),
+      ]);
+      expect(result.allocatedShares, 6);
+      expect(result.pricedPositions, 2);
+      expect(result.unpricedPositions, 0);
+      expect(result.marketValue, 590);
+      expect(result.pricedCostValue, 500);
+      expect(result.unrealisedPnl, 90);
+    });
+
+    test('marks missing quotes as unpriced and excludes them from P&L', () {
+      final result = PortfolioBasketValuation.calculate(const [
+        PortfolioBasketHoldingInput(allocatedQuantity: 4, averageCost: 100, marketPrice: 125),
+        PortfolioBasketHoldingInput(allocatedQuantity: 2, averageCost: 50, marketPrice: null),
+      ]);
+      expect(result.allocatedShares, 6);
+      expect(result.pricedPositions, 1);
+      expect(result.unpricedPositions, 1);
+      expect(result.marketValue, 500);
+      expect(result.pricedCostValue, 400);
+      expect(result.unrealisedPnl, 100);
+    });
+  });
 }

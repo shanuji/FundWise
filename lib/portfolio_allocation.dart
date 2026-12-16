@@ -1,0 +1,77 @@
+/// Stores virtual basket allocations separately from broker-held quantities.
+/// A symbol's basket allocations may never exceed its physical portfolio holding.
+class PortfolioAllocationBook {
+  final Map<String, Map<String, int>> _bySymbol;
+
+  PortfolioAllocationBook({Map<String, Map<String, int>>? allocations})
+      : _bySymbol = {
+          for (final entry in (allocations ?? {}).entries)
+            _key(entry.key): {
+              for (final allocation in entry.value.entries)
+                allocation.key: allocation.value,
+            },
+        };
+
+  static String _key(String symbol) => symbol.trim().toUpperCase();
+
+  Map<String, int> allocationsFor(String symbol) =>
+      Map.unmodifiable(_bySymbol[_key(symbol)] ?? const <String, int>{});
+
+  int allocatedQuantity(String symbol) =>
+      (_bySymbol[_key(symbol)] ?? const <String, int>{})
+          .values.fold<int>(0, (sum, quantity) => sum + quantity);
+
+  int unallocatedQuantity(String symbol, int holdingQuantity) =>
+      holdingQuantity - allocatedQuantity(symbol);
+
+  void setAllocations({
+    required String symbol,
+    required int holdingQuantity,
+    required Map<String, int> basketQuantities,
+  }) {
+    if (holdingQuantity < 0) {
+      throw ArgumentError.value(holdingQuantity, 'holdingQuantity');
+    }
+    if (basketQuantities.values.any((quantity) => quantity < 0)) {
+      throw ArgumentError('Basket quantities cannot be negative.');
+    }
+    final total = basketQuantities.values.fold<int>(0, (sum, q) => sum + q);
+    if (total > holdingQuantity) {
+      throw ArgumentError(
+        'Allocated quantity ($total) exceeds broker holding ($holdingQuantity).',
+      );
+    }
+    final clean = <String, int>{
+      for (final entry in basketQuantities.entries)
+        if (entry.value > 0) entry.key: entry.value,
+    };
+    final key = _key(symbol);
+    if (clean.isEmpty) {
+      _bySymbol.remove(key);
+    } else {
+      _bySymbol[key] = clean;
+    }
+  }
+
+  Map<String, Object?> toJson() => {
+        for (final entry in _bySymbol.entries)
+          entry.key: Map<String, int>.from(entry.value),
+      };
+
+  factory PortfolioAllocationBook.fromJson(Object? raw) {
+    if (raw is! Map) return PortfolioAllocationBook();
+    final parsed = <String, Map<String, int>>{};
+    for (final entry in raw.entries) {
+      if (entry.value is! Map) continue;
+      final allocations = <String, int>{};
+      for (final allocation in (entry.value as Map).entries) {
+        final value = allocation.value;
+        if (value is num && value.toInt() > 0) {
+          allocations[allocation.key.toString()] = value.toInt();
+        }
+      }
+      if (allocations.isNotEmpty) parsed[entry.key.toString()] = allocations;
+    }
+    return PortfolioAllocationBook(allocations: parsed);
+  }
+}

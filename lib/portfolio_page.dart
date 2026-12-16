@@ -212,6 +212,135 @@ class _PortfolioPageState extends State<PortfolioPage> {
     }
   }
 
+  Future<List<ImportedTrade>?> _correctSkippedTradeRows(
+    List<TradebookCorrectionCandidate> candidates,
+  ) async {
+    final corrected = <ImportedTrade>[];
+    for (final candidate in candidates) {
+      final symbol = TextEditingController(text: candidate.symbol);
+      final isin = TextEditingController(text: candidate.isin);
+      final date = TextEditingController(text: candidate.tradeDate);
+      final exchange = TextEditingController(text: candidate.exchange.isEmpty ? 'NSE' : candidate.exchange);
+      final side = TextEditingController(text: candidate.side);
+      final quantity = TextEditingController(text: candidate.quantity);
+      final price = TextEditingController(text: candidate.price);
+      final charges = TextEditingController(text: candidate.charges);
+      final error = ValueNotifier<String?>(null);
+      final result = await showDialog<ImportedTrade>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, updateDialog) => AlertDialog(
+            title: Text('Correct ${candidate.sheetName} · row ${candidate.rowNumber}'),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Review the source row and correct its cash-equity fields. The row will not be imported until it passes validation.', style: Theme.of(context).textTheme.bodySmall),
+                    const SizedBox(height: 8),
+                    Text(candidate.diagnostic, style: const TextStyle(color: _red, fontSize: 11)),
+                    const SizedBox(height: 10),
+                    TextField(controller: symbol, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Trading symbol')),
+                    const SizedBox(height: 8),
+                    TextField(controller: isin, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'ISIN (optional)')),
+                    const SizedBox(height: 8),
+                    TextField(controller: date, decoration: const InputDecoration(labelText: 'Trade date', helperText: 'YYYY-MM-DD or DD/MM/YYYY')),
+                    const SizedBox(height: 8),
+                    Row(children: [
+                      Expanded(child: TextField(controller: exchange, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Exchange'))),
+                      const SizedBox(width: 8),
+                      Expanded(child: TextField(controller: side, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Buy / Sell'))),
+                    ]),
+                    const SizedBox(height: 8),
+                    Row(children: [
+                      Expanded(child: TextField(controller: quantity, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Quantity'))),
+                      const SizedBox(width: 8),
+                      Expanded(child: TextField(controller: price, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Execution price'))),
+                    ]),
+                    const SizedBox(height: 8),
+                    TextField(controller: charges, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Charges (optional)', helperText: 'Leave blank if you will enter aggregate charges later.')),
+                    ValueListenableBuilder<String?>(
+                      valueListenable: error,
+                      builder: (context, message, _) => message == null ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(top: 8), child: Align(alignment: Alignment.centerLeft, child: Text(message, style: const TextStyle(color: _red, fontSize: 12)))),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel import')),
+              FilledButton(
+                onPressed: () {
+                  final parsedDate = parseTradebookCorrectionDate(date.text);
+                  final parsedQuantity = double.tryParse(quantity.text.trim());
+                  final parsedPrice = double.tryParse(price.text.trim());
+                  final chargeText = charges.text.trim();
+                  final parsedCharges = chargeText.isEmpty ? 0.0 : double.tryParse(chargeText);
+                  final normalizedExchange = exchange.text.trim().toUpperCase();
+                  final normalizedSide = switch (side.text.trim().toLowerCase()) {
+                    'b' || 'buy' => 'buy',
+                    's' || 'sell' => 'sell',
+                    _ => '',
+                  };
+                  if (symbol.text.trim().isEmpty || parsedDate == null ||
+                      !['NSE', 'BSE'].contains(normalizedExchange) ||
+                      normalizedSide.isEmpty || parsedQuantity == null ||
+                      !parsedQuantity.isFinite || parsedQuantity <= 0 ||
+                      parsedQuantity != parsedQuantity.roundToDouble() ||
+                      parsedPrice == null || !parsedPrice.isFinite || parsedPrice <= 0 ||
+                      parsedCharges == null || !parsedCharges.isFinite || parsedCharges < 0) {
+                    error.value = 'Enter a valid symbol, date, NSE/BSE exchange, side, whole-share quantity, positive price and non-negative charges.';
+                    updateDialog(() {});
+                    return;
+                  }
+                  DateTime? executionTime;
+                  final executionText = candidate.executionTime.trim();
+                  if (executionText.isNotEmpty) {
+                    executionTime = DateTime.tryParse(executionText);
+                    if (executionTime == null) {
+                      final timeParts = executionText.split(':').map(int.tryParse).toList();
+                      if (timeParts.length >= 2 && timeParts[0] != null && timeParts[1] != null) {
+                        final hour = timeParts[0]!;
+                        final minute = timeParts[1]!;
+                        final second = timeParts.length > 2 ? (timeParts[2] ?? 0) : 0;
+                        if (hour < 24 && minute < 60 && second < 60) {
+                          executionTime = DateTime(parsedDate.year, parsedDate.month, parsedDate.day, hour, minute, second);
+                        }
+                      }
+                    }
+                  }
+                  Navigator.pop(dialogContext, ImportedTrade(
+                    symbol: symbol.text.trim().toUpperCase(),
+                    isin: isin.text.trim().toUpperCase(),
+                    tradeDate: parsedDate,
+                    exchange: normalizedExchange,
+                    segment: candidate.segment.trim().isEmpty ? 'EQ' : candidate.segment.trim().toUpperCase(),
+                    series: candidate.series.trim().isEmpty ? 'EQ' : candidate.series.trim().toUpperCase(),
+                    side: normalizedSide,
+                    quantity: parsedQuantity,
+                    price: parsedPrice,
+                    charges: parsedCharges,
+                    tradeId: candidate.tradeId.trim(),
+                    orderId: candidate.orderId.trim(),
+                    executionTime: executionTime,
+                  ));
+                },
+                child: const Text('Apply correction'),
+              ),
+            ],
+          ),
+        ),
+      );
+      for (final controller in [symbol, isin, date, exchange, side, quantity, price, charges]) {
+        controller.dispose();
+      }
+      error.dispose();
+      if (result == null) return null;
+      corrected.add(result);
+    }
+    return corrected;
+  }
   Future<void> _importIntoBasket(String basketId, String basketName) async {
     try {
       final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['xlsx', 'csv', 'pdf'], withData: true);
@@ -275,10 +404,14 @@ class _PortfolioPageState extends State<PortfolioPage> {
         throw const FormatException('Choose a CSV, Excel or Zerodha contract-note PDF.');
       }
       final isContractNotePdf = extension == 'pdf';
+      if (imported.skippedRows > 0 && imported.correctionCandidates.isNotEmpty) {
+        final corrections = await _correctSkippedTradeRows(imported.correctionCandidates);
+        if (corrections == null) return;
+        imported = imported.withCorrections(corrections);
+      }
       if (imported.skippedRows > 0) {
         // Only known non-equity rows and exact duplicate rows are safe to
-        // ignore. A malformed equity row could change holdings or P&L, so a
-        // full-history rebuild must stop until the source file is corrected.
+        // ignore. Any remaining malformed or conflicting row blocks import.
         final safeSkippedRows = areTradebookSkippedRowsSafeToIgnore(
           imported.skippedRowDetails,
         );

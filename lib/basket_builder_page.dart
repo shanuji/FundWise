@@ -426,7 +426,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     try {
       final picked = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['xlsx'],
+        allowedExtensions: ['csv', 'xlsx'],
         withData: true,
       );
       if (picked == null) {
@@ -435,7 +435,9 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       }
       final bytes = picked.files.single.bytes;
       if (bytes == null) throw const FormatException('Could not read the selected Excel file.');
-      final imported = TradebookImport.parseXlsx(bytes);
+      final imported = picked.files.single.extension?.toLowerCase() == 'csv'
+          ? TradebookImport.parseCsv(bytes)
+          : TradebookImport.parseXlsx(bytes);
       final open = imported.positions.where((position) => position.netQuantity > 0).toList();
       if (open.isEmpty) throw const FormatException('No open long holdings were found in this tradebook.');
       final weight = 100.0 / open.length;
@@ -636,7 +638,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
               PopupMenuButton<String>(
                 tooltip: 'Import portfolio',
                 onSelected: (value) { if (value == 'tradebook') _importTradebook(); },
-                itemBuilder: (_) => const [PopupMenuItem(value: 'tradebook', child: Text('Import Excel tradebook'))],
+                itemBuilder: (_) => const [PopupMenuItem(value: 'tradebook', child: Text('Import tradebook CSV / Excel'))],
                 icon: const Icon(Icons.file_upload_outlined, color: _blue),
               ),
               IconButton(onPressed: _busy ? null : () => _editLine(), icon: const Icon(Icons.add_circle, color: _blue), tooltip: 'Add stock'),

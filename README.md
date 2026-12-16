@@ -9,6 +9,10 @@ BasktIQ is an Android-first smallcase-style equity basket builder and portfolio 
 - Whole-share investment allocation with cash remaining shown separately.
 - Locally saved target baskets.
 
+- Zerodha Console tradebook import from CSV or XLSX with on-device FIFO position reconstruction.
+- Portfolio holdings are stored separately from virtual basket allocations; assigned quantities cannot exceed the imported broker holding.
+- Unassigned shares remain visible and can be distributed across multiple saved baskets.
+
 ## Important data notes
 - Screenshot OCR is a convenience, not verified data. Review every company name, NSE symbol and percentage before calculating.
 - The initial basket builder accepts manually entered share prices. It does not claim live quotes.

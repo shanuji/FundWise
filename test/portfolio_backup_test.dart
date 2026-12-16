@@ -67,7 +67,7 @@ void main() {
     final original = prefs.getString(PortfolioBackup.basketKey);
     final bytes = Uint8List.fromList(utf8.encode('{"format":"not-basktiq"}'));
 
-    expect(() => PortfolioBackup.restore(bytes), throwsFormatException);
+    await expectLater(PortfolioBackup.restore(bytes), throwsFormatException);
     expect(prefs.getString(PortfolioBackup.basketKey), original);
   });
 }

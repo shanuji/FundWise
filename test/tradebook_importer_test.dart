@@ -271,6 +271,24 @@ Gross Rate/Trade Price Per Unit Brokerage per Unit Net Rate per Unit Net Total
     expect(corrected.positions.fold<double>(0, (sum, p) => sum + p.netQuantity), 5);
   });
 
+  test('correcting a row with missing charges requires aggregate charge review', () {
+    final book = Excel.createExcel();
+    final sheet = book['Trades'];
+    _appendRow(sheet, ['Symbol', 'Trade Date', 'Exchange', 'Trade Type', 'Quantity', 'Price', 'Trade ID', 'Charges']);
+    _appendRow(sheet, ['ABC', '2026-01-01', 'NSE', 'BUY', 2, 100, 'GOOD-2', 1]);
+    _appendRow(sheet, ['XYZ', 'invalid', 'NSE', 'BUY', 3, 200, 'FIX-2', '']);
+    final parsed = TradebookImport.parseXlsx(Uint8List.fromList(book.encode()!));
+    expect(parsed.hasPerTradeCharges, isFalse);
+    final corrected = parsed.withCorrections([
+      ImportedTrade(
+        symbol: 'XYZ', isin: '', tradeDate: DateTime(2026, 1, 2),
+        exchange: 'NSE', segment: 'EQ', series: 'EQ', side: 'buy',
+        quantity: 3, price: 200, tradeId: 'FIX-2', orderId: '',
+        executionTime: null,
+      ),
+    ]);
+    expect(corrected.hasPerTradeCharges, isFalse);
+  });
   test('corrected rows cannot reuse a broker reference with conflicting details', () {
     final book = Excel.createExcel();
     final sheet = book['Trades'];

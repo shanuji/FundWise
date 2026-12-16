@@ -1,0 +1,37 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:basktiq/portfolio_allocation.dart';
+
+void main() {
+  test('keeps basket assignments separate from physical holdings', () {
+    final book = PortfolioAllocationBook();
+    book.setAllocations(
+      symbol: 'infy',
+      holdingQuantity: 20,
+      basketQuantities: {'growth': 8, 'dividend': 5, '': 0},
+    );
+    expect(book.allocatedQuantity('INFY'), 13);
+    expect(book.unallocatedQuantity('INFY', 20), 7);
+    expect(book.allocationsFor('INFY'), {'growth': 8, 'dividend': 5});
+  });
+
+  test('rejects allocations greater than broker holdings', () {
+    final book = PortfolioAllocationBook();
+    expect(
+      () => book.setAllocations(
+        symbol: 'INFY',
+        holdingQuantity: 10,
+        basketQuantities: {'growth': 8, 'dividend': 3},
+      ),
+      throwsArgumentError,
+    );
+  });
+
+  test('serialises and restores basket assignments', () {
+    final book = PortfolioAllocationBook(
+      allocations: {'INFY': {'growth': 4}},
+    );
+    final restored = PortfolioAllocationBook.fromJson(book.toJson());
+    expect(restored.allocationsFor('INFY'), {'growth': 4});
+    expect(restored.unallocatedQuantity('INFY', 10), 6);
+  });
+}

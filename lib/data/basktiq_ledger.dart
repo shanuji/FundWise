@@ -17,11 +17,13 @@ class BasktIqLedger {
   static final BasktIqLedger instance = BasktIqLedger._();
   Database? _database;
 
+  static const _databaseFileName = 'basktiq_ledger.db';
+
   Future<Database> get database async {
     if (_database != null) return _database!;
     final root = await getDatabasesPath();
     final db = await openDatabase(
-      p.join(root, 'basktiq_ledger.db'),
+      p.join(root, _databaseFileName),
       version: 5,
       onCreate: _createSchema,
       onUpgrade: _upgradeSchema,
@@ -2035,6 +2037,99 @@ class BasktIqLedger {
     }
   }
 
+  /// Exports a consistent SQLite snapshot after checkpointing the WAL.
+  Future<Uint8List> exportDatabaseBytes() async {
+    final db = await database;
+    await db.rawQuery('PRAGMA wal_checkpoint(FULL)');
+    await db.close();
+    _database = null;
+    try {
+      final root = await getDatabasesPath();
+      return Uint8List.fromList(await File(p.join(root, _databaseFileName)).readAsBytes());
+    } finally {
+      await database;
+    }
+  }
+
+  /// Validates a database image without touching the live portfolio database.
+  /// Returns row counts for the restore confirmation preview.
+  Future<Map<String, int>> previewDatabaseBytes(Uint8List bytes) async {
+    final root = await getDatabasesPath();
+    final tempPath = p.join(root, 'basktiq_preview_${DateTime.now().microsecondsSinceEpoch}.db');
+    final tempFile = File(tempPath);
+    try {
+      await tempFile.writeAsBytes(bytes, flush: true);
+      final previewDb = await openDatabase(tempPath, readOnly: true);
+      try {
+        final integrity = await previewDb.rawQuery('PRAGMA integrity_check');
+        if (integrity.isEmpty || integrity.first.values.first != 'ok') {
+          throw const FormatException('Backup database failed SQLite integrity validation.');
+        }
+        final tableRows = await previewDb.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'");
+        final tables = tableRows.map((row) => row['name'] as String).toSet();
+        const required = {'baskets', 'securities', 'basket_targets', 'basket_holdings', 'ledger_transactions', 'wallet_entries', 'rebalance_plans', 'rebalance_plan_lines', 'rebalance_plan_fills', 'cash_reservations'};
+        if (!tables.containsAll(required)) {
+          throw const FormatException('Backup is not a complete BasktIQ ledger database.');
+        }
+        final counts = <String, int>{};
+        for (final table in ['baskets', 'basket_holdings', 'ledger_transactions', 'wallet_entries', 'rebalance_plans', 'rebalance_plan_fills']) {
+          final rows = await previewDb.rawQuery('SELECT COUNT(*) AS count FROM $table');
+          counts[table] = (rows.first['count'] as num).toInt();
+        }
+        return counts;
+      } finally {
+        await previewDb.close();
+      }
+    } finally {
+      if (await tempFile.exists()) await tempFile.delete();
+    }
+  }
+
+  /// Replaces the local ledger only after integrity and schema validation.
+  Future<void> restoreDatabaseBytes(Uint8List bytes) async {
+    await previewDatabaseBytes(bytes);
+    final root = await getDatabasesPath();
+    final path = p.join(root, _databaseFileName);
+    final tempPath = '$path.restore-${DateTime.now().microsecondsSinceEpoch}';
+    final safetyPath = '$path.pre-restore';
+    final tempFile = File(tempPath);
+    final liveFile = File(path);
+    final safetyFile = File(safetyPath);
+    var replaced = false;
+    try {
+      await tempFile.writeAsBytes(bytes, flush: true);
+      final liveDb = await database;
+      await liveDb.rawQuery('PRAGMA wal_checkpoint(FULL)');
+      await liveDb.close();
+      _database = null;
+      if (await safetyFile.exists()) await safetyFile.delete();
+      if (await liveFile.exists()) await liveFile.copy(safetyPath);
+      for (final suffix in ['-wal', '-shm']) {
+        final sidecar = File('$path$suffix');
+        if (await sidecar.exists()) await sidecar.delete();
+      }
+      if (await liveFile.exists()) await liveFile.delete();
+      await tempFile.rename(path);
+      replaced = true;
+      final restoredDb = await database;
+      final integrity = await restoredDb.rawQuery('PRAGMA integrity_check');
+      if (integrity.isEmpty || integrity.first.values.first != 'ok') {
+        throw const FormatException('Restored database failed SQLite integrity validation.');
+      }
+      if (await safetyFile.exists()) await safetyFile.delete();
+    } catch (_) {
+      if (replaced) {
+        await _database?.close();
+        _database = null;
+        if (await liveFile.exists()) await liveFile.delete();
+        if (await safetyFile.exists()) await safetyFile.rename(path);
+      }
+      rethrow;
+    } finally {
+      if (await tempFile.exists()) await tempFile.delete();
+      await database;
+    }
+  }
   Future<void> close() async {
     await _database?.close();
     _database = null;

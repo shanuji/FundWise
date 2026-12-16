@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 
+import 'data/basktiq_backup_service.dart';
+import 'data/basktiq_ledger.dart';
 import 'market_data/yahoo_nse_price_provider.dart';
 
 const _navy = Color(0xFF0B1B35);
@@ -16,6 +19,9 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   final _provider = YahooNsePriceProvider();
+  final _ledger = BasktIqLedger.instance;
+  final _backupService = BasktIqBackupService();
+  bool _backupBusy = false;
   bool _checking = false;
   bool? _quoteSourceAvailable;
   DateTime? _checkedAt;
@@ -27,6 +33,145 @@ class _SettingsPageState extends State<SettingsPage> {
     super.dispose();
   }
 
+  Future<String?> _requestBackupPassword({required bool confirm}) async {
+    final password = TextEditingController();
+    final confirmation = TextEditingController();
+    String? error;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, updateDialog) => AlertDialog(
+          title: Text(confirm ? 'Protect your backup' : 'Unlock backup'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: password,
+                obscureText: true,
+                autofocus: true,
+                decoration: const InputDecoration(labelText: 'Backup password'),
+              ),
+              if (confirm) ...[
+                const SizedBox(height: 10),
+                TextField(
+                  controller: confirmation,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'Confirm password'),
+                ),
+              ],
+              if (error != null) ...[
+                const SizedBox(height: 8),
+                Align(alignment: Alignment.centerLeft, child: Text(error!, style: const TextStyle(color: _red, fontSize: 12))),
+              ],
+              const SizedBox(height: 8),
+              const Text('The password is not stored by BasktIQ. Keep it safe; a lost password cannot be recovered.', style: TextStyle(fontSize: 12, color: Color(0xFF58738B))),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                if (password.text.length < 10) {
+                  updateDialog(() => error = 'Use at least 10 characters.');
+                  return;
+                }
+                if (confirm && password.text != confirmation.text) {
+                  updateDialog(() => error = 'The passwords do not match.');
+                  return;
+                }
+                Navigator.pop(dialogContext, password.text);
+              },
+              child: Text(confirm ? 'Create backup' : 'Unlock'),
+            ),
+          ],
+        ),
+      ),
+    );
+    password.dispose();
+    confirmation.dispose();
+    return result;
+  }
+
+  Future<void> _exportEncryptedBackup() async {
+    final password = await _requestBackupPassword(confirm: true);
+    if (password == null) return;
+    setState(() => _backupBusy = true);
+    try {
+      final databaseBytes = await _ledger.exportDatabaseBytes();
+      final encrypted = await _backupService.encrypt(databaseBytes, password);
+      final date = DateTime.now().toIso8601String().substring(0, 10);
+      final savedPath = await FilePicker.platform.saveFile(
+        dialogTitle: 'Save encrypted BasktIQ backup',
+        fileName: 'BasktIQ_Backup_$date.basktiq',
+        bytes: encrypted,
+      );
+      if (!mounted) return;
+      if (savedPath != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Encrypted backup saved successfully.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Backup failed: $error')));
+    } finally {
+      if (mounted) setState(() => _backupBusy = false);
+    }
+  }
+
+  Future<void> _restoreEncryptedBackup() async {
+    final picked = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['basktiq'],
+      withData: true,
+    );
+    if (picked == null || picked.files.single.bytes == null) return;
+    final password = await _requestBackupPassword(confirm: false);
+    if (password == null) return;
+    setState(() => _backupBusy = true);
+    try {
+      final databaseBytes = await _backupService.decrypt(picked.files.single.bytes!, password);
+      final counts = await _ledger.previewDatabaseBytes(databaseBytes);
+      if (!mounted) return;
+      final basketCount = counts['baskets'] ?? 0;
+      final holdingCount = counts['basket_holdings'] ?? 0;
+      final transactionCount = counts['ledger_transactions'] ?? 0;
+      final walletCount = counts['wallet_entries'] ?? 0;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Restore backup?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('The backup passed its password and database-integrity checks.'),
+              const SizedBox(height: 12),
+              Text('Baskets: $basketCount'),
+              Text('Holding rows: $holdingCount'),
+              Text('Ledger transactions: $transactionCount'),
+              Text('Wallet entries: $walletCount'),
+              const SizedBox(height: 12),
+              const Text('Restoring replaces the current on-device ledger. Export a backup of the current data first if you may need it.', style: TextStyle(color: _red, fontSize: 12)),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Replace local data')),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+      await _ledger.restoreDatabaseBytes(databaseBytes);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Backup restored. Your portfolio has been replaced with the selected snapshot.')),
+      );
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Restore failed: $error')));
+    } finally {
+      if (mounted) setState(() => _backupBusy = false);
+    }
+  }
   Future<void> _testQuoteConnection() async {
     setState(() => _checking = true);
     final checkedAt = DateTime.now();
@@ -74,6 +219,22 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: 'On-device SQLite storage · offline-first',
             status: 'Local',
             color: _green,
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.lock_outline_rounded, color: _blue),
+            title: const Text('Create encrypted backup', style: TextStyle(fontWeight: FontWeight.w800, color: _navy)),
+            subtitle: const Text('Password-protected copy of baskets, holdings, cash and transaction history.', style: TextStyle(fontSize: 12)),
+            trailing: _backupBusy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.chevron_right_rounded),
+            onTap: _backupBusy ? null : _exportEncryptedBackup,
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.restore_rounded, color: _blue),
+            title: const Text('Restore from backup', style: TextStyle(fontWeight: FontWeight.w800, color: _navy)),
+            subtitle: const Text('Validate the backup and preview its contents before replacing local data.', style: TextStyle(fontSize: 12)),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: _backupBusy ? null : _restoreEncryptedBackup,
           ),
           const Divider(height: 1),
           _statusTile(

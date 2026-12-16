@@ -38,5 +38,7 @@ void main() {
     expect(find.text('Portfolio holdings'), findsOneWidget);
     expect(find.text('Import your executed trades'), findsOneWidget);
     expect(find.text('Import tradebook CSV / Excel'), findsOneWidget);
+    expect(find.text('Backup data'), findsOneWidget);
+    expect(find.text('Restore backup'), findsOneWidget);
   });
 }

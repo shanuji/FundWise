@@ -38,8 +38,28 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Run Tests
         run: flutter test
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
       - name: Build Android APK
-        run: cd android && ./gradlew assembleRelease -x lintVitalAnalyzeRelease
+        run: |
+          cd android
+          for attempt in 1 2 3; do
+            echo "Android APK build attempt ${attempt}/3"
+            if ./gradlew assembleRelease -x lintVitalAnalyzeRelease; then
+              exit 0
+            fi
+            if [ "${attempt}" -lt 3 ]; then
+              sleep $((attempt * 20))
+            fi
+          done
+          exit 1
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:

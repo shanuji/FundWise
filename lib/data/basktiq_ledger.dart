@@ -1012,8 +1012,15 @@ class BasktIqLedger {
   /// Exports the SQLite ledger file for an app-level backup envelope.
   Future<Uint8List> exportDatabaseBytes() async {
     final db = await database;
-    await db.execute('PRAGMA wal_checkpoint(FULL)');
-    return File(db.path).readAsBytes();
+    final databasePath = db.path;
+    await db.rawQuery('PRAGMA wal_checkpoint(FULL)');
+    await db.close();
+    _database = null;
+    try {
+      return Uint8List.fromList(await File(databasePath).readAsBytes());
+    } finally {
+      await database;
+    }
   }
 
   /// Replaces the local ledger database with a previously exported database.

@@ -408,6 +408,33 @@ class _PortfolioPageState extends State<PortfolioPage> {
         final corrections = await _correctSkippedTradeRows(imported.correctionCandidates);
         if (corrections == null) return;
         imported = imported.withCorrections(corrections);
+        final confirmedCorrections = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Review corrected trades'),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('${corrections.length} corrected cash-equity rows are ready for import. Check the final values before continuing.'),
+                    const SizedBox(height: 10),
+                    SelectableText(corrections.map((trade) =>
+                      '${trade.tradeDate.toIso8601String().split('T').first} · ${trade.exchange}:${trade.symbol} · ${trade.side.toUpperCase()} ${trade.quantity.toStringAsFixed(0)} @ ₹${trade.price.toStringAsFixed(2)} · ID ${trade.tradeId.isEmpty ? 'not supplied' : trade.tradeId}'
+                    ).join('\n')),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel import')),
+              FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Confirm corrected rows')),
+            ],
+          ),
+        );
+        if (confirmedCorrections != true) return;
       }
       if (imported.skippedRows > 0) {
         // Only known non-equity rows and exact duplicate rows are safe to

@@ -27,4 +27,16 @@ void main() {
     expect(find.text('Overview'), findsOneWidget);
     expect(find.text('Build basket'), findsOneWidget);
   });
+
+  testWidgets('Portfolio tab exposes the tradebook import workflow', (tester) async {
+    await tester.pumpWidget(const BasktIQApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Portfolio'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Portfolio holdings'), findsOneWidget);
+    expect(find.text('Import your executed trades'), findsOneWidget);
+    expect(find.text('Import tradebook CSV / Excel'), findsOneWidget);
+  });
 }

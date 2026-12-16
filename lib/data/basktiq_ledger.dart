@@ -2051,6 +2051,11 @@ class BasktIqLedger {
         if (integrity.isEmpty || integrity.first.values.first != 'ok') {
           throw const FormatException('Backup database failed SQLite integrity validation.');
         }
+        await previewDb.execute('PRAGMA foreign_keys = ON');
+        final foreignKeyViolations = await previewDb.rawQuery('PRAGMA foreign_key_check');
+        if (foreignKeyViolations.isNotEmpty) {
+          throw const FormatException('Backup database contains broken foreign-key references.');
+        }
         final tableRows = await previewDb.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'");
         final tables = tableRows.map((row) => row['name'] as String).toSet();
         const required = {'baskets', 'securities', 'basket_targets', 'basket_holdings', 'ledger_transactions', 'wallet_entries', 'rebalance_plans', 'rebalance_plan_lines', 'rebalance_plan_fills', 'cash_reservations'};

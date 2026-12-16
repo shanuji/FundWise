@@ -645,6 +645,7 @@ class TradebookImport {
           final diagnostic = '${section.sheetName} row ${rowIndex + 1}: ${issues.join(', ')}';
           skippedRowDetails.add(diagnostic);
           if (!derivativeSegments.contains(segmentKey)) {
+            if (!validCharges) completePerTradeCharges = false;
             correctionCandidates.add(TradebookCorrectionCandidate(
               diagnostic: diagnostic,
               sheetName: section.sheetName,

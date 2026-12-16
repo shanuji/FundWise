@@ -54,3 +54,63 @@ class PortfolioValuation {
     );
   }
 }
+
+class PortfolioBasketHoldingInput {
+  final int allocatedQuantity;
+  final double averageCost;
+  final double? marketPrice;
+
+  const PortfolioBasketHoldingInput({
+    required this.allocatedQuantity,
+    required this.averageCost,
+    required this.marketPrice,
+  });
+}
+
+class PortfolioBasketValuation {
+  final int allocatedShares;
+  final int pricedPositions;
+  final int unpricedPositions;
+  final double marketValue;
+  final double pricedCostValue;
+  final double unrealisedPnl;
+
+  const PortfolioBasketValuation({
+    required this.allocatedShares,
+    required this.pricedPositions,
+    required this.unpricedPositions,
+    required this.marketValue,
+    required this.pricedCostValue,
+    required this.unrealisedPnl,
+  });
+
+  factory PortfolioBasketValuation.calculate(
+    List<PortfolioBasketHoldingInput> holdings,
+  ) {
+    var allocatedShares = 0;
+    var pricedPositions = 0;
+    var unpricedPositions = 0;
+    var marketValue = 0.0;
+    var pricedCostValue = 0.0;
+    for (final holding in holdings) {
+      if (holding.allocatedQuantity <= 0) continue;
+      allocatedShares += holding.allocatedQuantity;
+      final price = holding.marketPrice;
+      if (price == null || !price.isFinite || price <= 0) {
+        unpricedPositions++;
+        continue;
+      }
+      marketValue += holding.allocatedQuantity * price;
+      pricedCostValue += holding.allocatedQuantity * holding.averageCost;
+      pricedPositions++;
+    }
+    return PortfolioBasketValuation(
+      allocatedShares: allocatedShares,
+      pricedPositions: pricedPositions,
+      unpricedPositions: unpricedPositions,
+      marketValue: marketValue,
+      pricedCostValue: pricedCostValue,
+      unrealisedPnl: marketValue - pricedCostValue,
+    );
+  }
+}

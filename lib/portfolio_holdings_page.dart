@@ -226,6 +226,8 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
       if (!mounted) return;
       setState(() {
         _holdings..clear()..addAll(holdings);
+        _quotes.clear();
+        _quotesUpdatedAt = null;
         _tradeCount = imported.trades.length;
         _fromDate = imported.fromDate;
         _toDate = imported.toDate;

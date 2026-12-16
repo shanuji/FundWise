@@ -466,6 +466,8 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
       );
     }).toList());
     final pnlColor = valuation.unrealisedPnl >= 0 ? _green : _red;
+    final hasOverallocated = _holdings.any((holding) =>
+        _book.allocatedQuantity(holding.symbol) > holding.quantity.floor());
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: Padding(
@@ -488,6 +490,11 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
                   : '${valuation.pricedPositions} of ${valuation.pricedPositions + valuation.unpricedPositions} positions priced • P&L excludes unpriced positions',
               style: TextStyle(fontSize: 10, color: pnlColor),
             ),
+            if (hasOverallocated)
+              const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text('Warning: broker holdings are over-allocated. Reduce assigned shares; this basket value may exceed the actual position.', style: TextStyle(fontSize: 10, color: _red)),
+              ),
           ],
         ]),
       ),

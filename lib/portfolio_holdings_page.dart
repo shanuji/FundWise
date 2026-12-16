@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'portfolio_allocation.dart';
+import 'portfolio_backup.dart';
 import 'tradebook_importer.dart';
 
 const _navy = Color(0xFF0B1B35);
@@ -118,6 +119,71 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_holdingsKey, jsonEncode(_holdings.map((h) => h.toJson()).toList()));
     await prefs.setString(_allocationsKey, jsonEncode(_book.toJson()));
+  }
+
+
+  Future<void> _createBackup() async {
+    setState(() { _busy = true; _error = null; _notice = null; });
+    try {
+      final bytes = await PortfolioBackup.create();
+      final stamp = DateFormat('yyyyMMdd-HHmm').format(DateTime.now());
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: 'Save BasktIQ backup',
+        fileName: 'BasktIQ-backup-$stamp.json',
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+        bytes: bytes,
+      );
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _notice = path == null ? 'Backup cancelled.' : 'Backup saved successfully.';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() { _busy = false; _error = 'Backup failed: $e'; });
+    }
+  }
+
+  Future<void> _restoreBackup() async {
+    setState(() { _busy = true; _error = null; _notice = null; });
+    try {
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.custom, allowedExtensions: ['json'], withData: true,
+      );
+      if (picked == null) {
+        if (mounted) setState(() => _busy = false);
+        return;
+      }
+      final bytes = picked.files.single.bytes;
+      if (bytes == null) throw const FormatException('Could not read the selected backup file.');
+      // Validate first without touching preferences by checking the backup envelope.
+      final decoded = jsonDecode(utf8.decode(bytes));
+      if (decoded is! Map || decoded['format'] != 'basktiq-backup') {
+        throw const FormatException('This file is not a BasktIQ backup.');
+      }
+      if (!mounted) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Restore BasktIQ backup?'),
+          content: const Text('This replaces the saved baskets, portfolio holdings and basket allocations on this device. This cannot be undone unless you first create a backup of the current data.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Replace data')),
+          ],
+        ),
+      );
+      if (confirmed != true) {
+        if (mounted) setState(() => _busy = false);
+        return;
+      }
+      await PortfolioBackup.restore(bytes);
+      await _load();
+      if (mounted) setState(() { _busy = false; _notice = 'Backup restored. Saved baskets, holdings and allocations have been reloaded.'; });
+    } catch (e) {
+      if (mounted) setState(() { _busy = false; _error = 'Restore failed: $e'; });
+    }
   }
 
   Future<void> _importTradebook() async {
@@ -260,6 +326,23 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
               const Text('Import the complete Zerodha Console tradebook in CSV or XLSX format. Holdings and FIFO cost basis are reconstructed on-device.', style: TextStyle(fontSize: 12, height: 1.4, color: Color(0xFF58738B))),
               const SizedBox(height: 12),
               FilledButton.icon(onPressed: _busy ? null : _importTradebook, icon: const Icon(Icons.upload_file_rounded), label: const Text('Import tradebook CSV / Excel')),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _createBackup,
+                    icon: const Icon(Icons.backup_outlined, size: 17),
+                    label: const Text('Backup data'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _restoreBackup,
+                    icon: const Icon(Icons.restore_rounded, size: 17),
+                    label: const Text('Restore backup'),
+                  ),
+                ],
+              ),
               if (_busy) const Padding(padding: EdgeInsets.only(top: 10), child: LinearProgressIndicator()),
               if (_importedAt != null)
                 Padding(

@@ -8,6 +8,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'portfolio_allocation.dart';
 import 'portfolio_backup.dart';
 import 'tradebook_importer.dart';
+import 'basket_models.dart';
+import 'market_data/yahoo_nse_price_provider.dart';
+import 'portfolio_valuation.dart';
 
 const _navy = Color(0xFF0B1B35);
 const _blue = Color(0xFF126A91);
@@ -67,6 +70,9 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
 
   final _money = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
   final _holdings = <_Holding>[];
+  final _priceProvider = YahooNsePriceProvider();
+  final _quotes = <String, BasketPrice>{};
+  DateTime? _quotesUpdatedAt;
   final _baskets = <_Basket>[];
   PortfolioAllocationBook _book = PortfolioAllocationBook();
   bool _busy = false;
@@ -76,6 +82,12 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
   DateTime? _fromDate;
   DateTime? _toDate;
   int _tradeCount = 0;
+
+  @override
+  void dispose() {
+    _priceProvider.close();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -228,6 +240,29 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
     }
   }
 
+  Future<void> _refreshPrices() async {
+    if (_holdings.isEmpty) {
+      setState(() => _error = 'Import a tradebook before refreshing market prices.');
+      return;
+    }
+    setState(() { _busy = true; _error = null; _notice = 'Fetching latest available NSE quotes…'; });
+    try {
+      final quotes = await _priceProvider.fetchQuotes(_holdings.map((h) => h.symbol).toList());
+      if (!mounted) return;
+      setState(() {
+        _quotes.addAll(quotes);
+        _quotesUpdatedAt = DateTime.now();
+        _busy = false;
+        final missing = _holdings.length - _holdings.where((h) => _quotes.containsKey(h.symbol.toUpperCase())).length;
+        _notice = quotes.isEmpty
+            ? 'No quotes returned. Existing prices were not changed; the public source may be unavailable or rate-limited.'
+            : 'Updated ${quotes.length} quotes from Yahoo Finance NSE. ${missing > 0 ? '$missing holdings still have no quote.' : 'All holdings have quotes.'} Source is unofficial; verify prices before trading.';
+      });
+    } catch (e) {
+      if (mounted) setState(() { _busy = false; _error = 'Price refresh failed: $e'; });
+    }
+  }
+
   Future<void> _editAllocation(_Holding holding) async {
     await _refreshBaskets();
     if (_baskets.isEmpty) {
@@ -302,6 +337,10 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
   @override
   Widget build(BuildContext context) {
     final totalCost = _holdings.fold<double>(0, (sum, h) => sum + h.costValue);
+    final valuation = PortfolioValuation.calculate(_holdings.map((h) => PortfolioValuationInput(
+      symbol: h.symbol, quantity: h.quantity, costValue: h.costValue,
+      marketPrice: _quotes[h.symbol.toUpperCase()]?.price,
+    )).toList());
     final totalAssigned = _holdings.fold<int>(0, (sum, h) => sum + _book.allocatedQuantity(h.symbol));
     return Scaffold(
       backgroundColor: const Color(0xFFEAF5FF),
@@ -331,6 +370,11 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
+                  OutlinedButton.icon(
+                    onPressed: _busy || _holdings.isEmpty ? null : _refreshPrices,
+                    icon: const Icon(Icons.show_chart_rounded, size: 17),
+                    label: const Text('Refresh prices'),
+                  ),
                   OutlinedButton.icon(
                     onPressed: _busy ? null : _createBackup,
                     icon: const Icon(Icons.backup_outlined, size: 17),
@@ -379,10 +423,14 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
                 Row(children: [
                   Expanded(child: _metric('Open holdings', _holdings.length.toString())),
                   Expanded(child: _metric('Cost value', _money.format(totalCost))),
-                  Expanded(child: _metric('Assigned shares', totalAssigned.toString())),
+                  Expanded(child: _metric('Market value', _money.format(valuation.marketValue),)),
+                  Expanded(child: _metric('Unrealised P&L', _money.format(valuation.unrealisedPnl))),
                 ]),
                 const SizedBox(height: 8),
                 Text(_baskets.length.toString() + ' saved baskets available for allocation', style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+                const SizedBox(height: 5),
+                Text(valuation.unpricedCount == _holdings.length ? 'Market prices not loaded' : '${valuation.pricedCount} of ${_holdings.length} holdings priced • P&L on priced holdings only', style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+                if (_quotesUpdatedAt != null) Text('Last refreshed ${DateFormat('dd MMM, hh:mm a').format(_quotesUpdatedAt!)} • Yahoo Finance NSE (unofficial)', style: const TextStyle(fontSize: 10, color: Color(0xFF7891A3))),
               ]),
             )),
             const SizedBox(height: 10),
@@ -393,6 +441,29 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
         ],
       ),
     );
+  }
+
+
+  List<Widget> _holdingValuationWidgets(_Holding holding) {
+    final quote = _quotes[holding.symbol.toUpperCase()];
+    if (quote == null) {
+      return [const Text('Market price unavailable • refresh to value this holding', style: TextStyle(fontSize: 11, color: Color(0xFF7891A3)))];
+    }
+    final value = PortfolioValuation.calculate([PortfolioValuationInput(
+      symbol: holding.symbol, quantity: holding.quantity,
+      costValue: holding.costValue, marketPrice: quote.price,
+    )]);
+    final pnlColor = value.unrealisedPnl >= 0 ? _green : _red;
+    return [
+      Wrap(spacing: 14, runSpacing: 6, children: [
+        Text('LTP ' + _money.format(quote.price), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _navy)),
+        Text('Market value ' + _money.format(value.marketValue), style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+        Text('Unrealised P&L ' + _money.format(value.unrealisedPnl), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: pnlColor)),
+      ]),
+      const SizedBox(height: 3),
+      Text('Quote: ${DateFormat('dd MMM yyyy, hh:mm a').format(quote.fetchedAt)} • ${quote.source}', style: const TextStyle(fontSize: 9, color: Color(0xFF7891A3))),
+      const SizedBox(height: 7),
+    ];
   }
 
   Widget _holdingCard(_Holding holding) {
@@ -413,6 +484,7 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
             Text(qty.toString() + ' shares', style: const TextStyle(fontWeight: FontWeight.w800, color: _navy)),
           ]),
           const SizedBox(height: 8),
+          ..._holdingValuationWidgets(holding),
           Wrap(spacing: 14, runSpacing: 6, children: [
             Text('Avg cost ' + _money.format(holding.averageCost), style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
             Text('Cost value ' + _money.format(holding.costValue), style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),

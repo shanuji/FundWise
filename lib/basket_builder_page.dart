@@ -9,6 +9,7 @@ import 'tradebook_importer.dart';
 
 import 'basket_models.dart';
 import 'basket_optimizer.dart';
+import 'basket_quantity_editor.dart';
 import 'nse_symbol_lookup.dart';
 import 'market_data/yahoo_nse_price_provider.dart';
 
@@ -75,6 +76,7 @@ class BasketBuilderPage extends StatefulWidget {
 
 class _BasketBuilderPageState extends State<BasketBuilderPage> {
   final _optimizer = const BasketOptimizer();
+  final _quantityEditor = const BasketQuantityEditor();
   final _priceProvider = YahooNsePriceProvider();
   final _budgetController = TextEditingController(text: '100000');
   final _nameController = TextEditingController(text: 'My new basket');
@@ -509,6 +511,25 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     }
   }
 
+
+  void _updatePlannedQuantity(String symbol, int quantity) {
+    final current = _allocation;
+    if (current == null) return;
+    try {
+      final updated = _quantityEditor.apply(
+        original: current,
+        quantities: {symbol: quantity},
+      );
+      setState(() {
+        _allocation = updated;
+        _error = null;
+        _notice = 'Quantities and actual portfolio weights recalculated.';
+      });
+    } on ArgumentError catch (e) {
+      setState(() => _error = e.message?.toString() ?? 'Invalid quantity adjustment.');
+    }
+  }
+
   Future<void> _saveBasket() async {
     if (_lines.isEmpty || (_weightTotal - 100).abs() > 0.05) {
       setState(() => _error = 'Add constituents whose target weights total 100% before saving.');
@@ -752,17 +773,21 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                     LinearProgressIndicator(value: allocation.deploymentPercent.clamp(0, 100) / 100, minHeight: 8, borderRadius: BorderRadius.circular(8)),
                     const SizedBox(height: 14),
                     const Divider(),
-                    ...allocation.lines.map((line) => ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(line.constituent.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: Text('${line.quantity} shares × ₹${line.price.toStringAsFixed(2)}  •  target ₹${line.targetValue.toStringAsFixed(0)}'),
-                      trailing: Text('₹${line.allocatedValue.toStringAsFixed(0)}', style: TextStyle(fontWeight: FontWeight.bold, color: line.quantity > 0 ? _green : _red)),
+                    ...allocation.lines.map((line) => _EditableQuantityLine(
+                      key: ValueKey(line.constituent.symbol.toUpperCase()),
+                      line: line,
+                      actualWeightPercent: _quantityEditor.actualWeightPercent(
+                        allocation, line.constituent.symbol,
+                      ),
+                      onQuantityChanged: (quantity) => _updatePlannedQuantity(
+                        line.constituent.symbol, quantity,
+                      ),
                     )),
                   ],
                 ),
               ),
             ),
-            const Text('Quantities use whole shares and the prices entered above. Review live prices and brokerage before placing orders.', style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
+            const Text('Edit any quantity below. Actual weights recalculate immediately from share quantity × price and are normalised to 100% of the deployed amount. The total investment budget is enforced.', style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
           ],
           if (_saved.isNotEmpty) ...[
             const SizedBox(height: 22),
@@ -788,4 +813,70 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     decoration: BoxDecoration(color: color.withOpacity(.08), borderRadius: BorderRadius.circular(12)),
     child: Text(text, style: TextStyle(color: color, fontSize: 12)),
   );
+}
+
+
+class _EditableQuantityLine extends StatelessWidget {
+  final BasketAllocationLine line;
+  final double actualWeightPercent;
+  final ValueChanged<int> onQuantityChanged;
+
+  const _EditableQuantityLine({
+    super.key,
+    required this.line,
+    required this.actualWeightPercent,
+    required this.onQuantityChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(line.constituent.name, style: const TextStyle(fontWeight: FontWeight.w700, color: _navy)),
+                const SizedBox(height: 3),
+                Text(
+                  '₹${line.price.toStringAsFixed(2)} × ${line.quantity} = ₹${line.allocatedValue.toStringAsFixed(2)}',
+                  style: const TextStyle(fontSize: 11, color: Color(0xFF58738B)),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            width: 76,
+            child: TextFormField(
+              key: ValueKey('qty-${line.constituent.symbol.toUpperCase()}'),
+              initialValue: line.quantity.toString(),
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.center,
+              decoration: const InputDecoration(
+                labelText: 'Qty',
+                isDense: true,
+                contentPadding: EdgeInsets.symmetric(horizontal: 7, vertical: 9),
+                border: OutlineInputBorder(),
+              ),
+              onChanged: (value) {
+                final parsed = int.tryParse(value.trim());
+                if (parsed != null && parsed >= 0) onQuantityChanged(parsed);
+              },
+            ),
+          ),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 66,
+            child: Text(
+              '${actualWeightPercent.toStringAsFixed(2)}%',
+              textAlign: TextAlign.end,
+              style: const TextStyle(fontWeight: FontWeight.w800, color: _blue),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

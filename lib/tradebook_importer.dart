@@ -712,7 +712,7 @@ class TradebookImport {
         toDate: null,
         skippedRowDetails: skippedRowDetails,
         correctionCandidates: correctionCandidates,
-        hasPerTradeCharges: false,
+        hasPerTradeCharges: completePerTradeCharges,
       );
     }
     if (trades.isEmpty) {

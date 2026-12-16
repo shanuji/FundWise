@@ -90,7 +90,11 @@ class _BasktIQShellState extends State<BasktIQShell> {
         ),
         child: SafeArea(
           bottom: true,
-          child: _tab == 0 ? _Dashboard(onCreate: () => setState(() => _tab = 1)) : const BasketBuilderPage(),
+          child: _tab == 0
+              ? _Dashboard(onCreate: () => setState(() => _tab = 1))
+              : _tab == 1
+                  ? const BasketBuilderPage()
+                  : const PortfolioHoldingsPage(),
         ),
       ),
       bottomNavigationBar: NavigationBar(

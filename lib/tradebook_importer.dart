@@ -73,16 +73,19 @@ bool _sameImportedTrade(ImportedTrade a, ImportedTrade b) =>
 DateTime? parseTradebookCorrectionDate(String raw) {
   final text = raw.trim();
   if (text.isEmpty) return null;
-  final iso = RegExp(r'^(\\d{4})-(\\d{2})-(\\d{2})').firstMatch(text);
-  if (iso != null) {
-    final year = int.parse(iso.group(1)!);
-    final month = int.parse(iso.group(2)!);
-    final day = int.parse(iso.group(3)!);
-    final check = DateTime.utc(year, month, day);
-    if (check.year != year || check.month != month || check.day != day) return null;
-    return DateTime.tryParse(text);
-  }
-  final local = RegExp(r'^(\\d{1,2})[-/](\\d{1,2})[-/](\\d{4})
+  final datePart = text.length >= 10 ? text.substring(0, 10) : text;
+  final separator = datePart.contains('-') ? '-' : '/';
+  final parts = datePart.split(separator);
+  if (parts.length != 3) return null;
+  final yearFirst = parts.first.length == 4;
+  final year = int.tryParse(yearFirst ? parts[0] : parts[2]);
+  final month = int.tryParse(parts[1]);
+  final day = int.tryParse(yearFirst ? parts[2] : parts[0]);
+  if (year == null || month == null || day == null) return null;
+  final date = DateTime(year, month, day);
+  if (date.year != year || date.month != month || date.day != day) return null;
+  return DateTime.tryParse(text) ?? date;
+}
 /// When the broker omits a trade ID, the source row index is included as a
 /// final disambiguator so multiple fills at the same timestamp never collide.
 String buildTradebookSourceReference({

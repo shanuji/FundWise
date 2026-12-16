@@ -423,7 +423,10 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
                 Row(children: [
                   Expanded(child: _metric('Open holdings', _holdings.length.toString())),
                   Expanded(child: _metric('Cost value', _money.format(totalCost))),
-                  Expanded(child: _metric('Market value', _money.format(valuation.marketValue),)),
+                ]),
+                const SizedBox(height: 10),
+                Row(children: [
+                  Expanded(child: _metric('Market value', _money.format(valuation.marketValue))),
                   Expanded(child: _metric('Unrealised P&L', _money.format(valuation.unrealisedPnl))),
                 ]),
                 const SizedBox(height: 8),

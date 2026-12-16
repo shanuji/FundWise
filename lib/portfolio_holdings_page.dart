@@ -1,0 +1,379 @@
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'portfolio_allocation.dart';
+import 'tradebook_importer.dart';
+
+const _navy = Color(0xFF0B1B35);
+const _blue = Color(0xFF126A91);
+const _green = Color(0xFF168A68);
+const _red = Color(0xFFCF4354);
+
+class _Holding {
+  final String symbol;
+  final String isin;
+  final double quantity;
+  final double averageCost;
+  final double costValue;
+  final double realisedPnl;
+
+  const _Holding({
+    required this.symbol,
+    required this.isin,
+    required this.quantity,
+    required this.averageCost,
+    required this.costValue,
+    required this.realisedPnl,
+  });
+
+  Map<String, Object?> toJson() => {
+    'symbol': symbol, 'isin': isin, 'quantity': quantity,
+    'averageCost': averageCost, 'costValue': costValue,
+    'realisedPnl': realisedPnl,
+  };
+
+  factory _Holding.fromJson(Map<String, Object?> json) => _Holding(
+    symbol: json['symbol'] as String,
+    isin: (json['isin'] as String?) ?? '',
+    quantity: (json['quantity'] as num).toDouble(),
+    averageCost: (json['averageCost'] as num).toDouble(),
+    costValue: (json['costValue'] as num).toDouble(),
+    realisedPnl: (json['realisedPnl'] as num).toDouble(),
+  );
+}
+
+class _Basket {
+  final String id;
+  final String name;
+  const _Basket(this.id, this.name);
+}
+
+class PortfolioHoldingsPage extends StatefulWidget {
+  const PortfolioHoldingsPage({super.key});
+
+  @override
+  State<PortfolioHoldingsPage> createState() => _PortfolioHoldingsPageState();
+}
+
+class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
+  static const _holdingsKey = 'basktiq_portfolio_holdings_v1';
+  static const _allocationsKey = 'basktiq_portfolio_allocations_v1';
+  static const _basketsKey = 'basktiq_saved_target_baskets';
+
+  final _money = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
+  final _holdings = <_Holding>[];
+  final _baskets = <_Basket>[];
+  PortfolioAllocationBook _book = PortfolioAllocationBook();
+  bool _busy = false;
+  String? _notice;
+  String? _error;
+  DateTime? _importedAt;
+  DateTime? _fromDate;
+  DateTime? _toDate;
+  int _tradeCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final rawHoldings = jsonDecode(prefs.getString(_holdingsKey) ?? '[]') as List;
+      final rawBaskets = jsonDecode(prefs.getString(_basketsKey) ?? '[]') as List;
+      final rawBook = jsonDecode(prefs.getString(_allocationsKey) ?? '{}');
+      final holdings = rawHoldings.map((e) => _Holding.fromJson(Map<String, Object?>.from(e as Map))).toList();
+      final baskets = rawBaskets.map((e) {
+        final map = Map<String, Object?>.from(e as Map);
+        return _Basket(map['id'] as String, map['name'] as String);
+      }).toList();
+      if (!mounted) return;
+      setState(() {
+        _holdings..clear()..addAll(holdings);
+        _baskets..clear()..addAll(baskets);
+        _book = PortfolioAllocationBook.fromJson(rawBook);
+      });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Saved portfolio data could not be read. Re-import the tradebook if needed.');
+    }
+  }
+
+  Future<void> _refreshBaskets() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = jsonDecode(prefs.getString(_basketsKey) ?? '[]') as List;
+    final baskets = raw.map((e) {
+      final map = Map<String, Object?>.from(e as Map);
+      return _Basket(map['id'] as String, map['name'] as String);
+    }).toList();
+    if (mounted) setState(() { _baskets..clear()..addAll(baskets); });
+  }
+
+  Future<void> _persist() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_holdingsKey, jsonEncode(_holdings.map((h) => h.toJson()).toList()));
+    await prefs.setString(_allocationsKey, jsonEncode(_book.toJson()));
+  }
+
+  Future<void> _importTradebook() async {
+    setState(() { _busy = true; _error = null; _notice = null; });
+    try {
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.custom, allowedExtensions: ['csv', 'xlsx'], withData: true,
+      );
+      if (picked == null) {
+        if (mounted) setState(() => _busy = false);
+        return;
+      }
+      final file = picked.files.single;
+      final bytes = file.bytes;
+      if (bytes == null) throw const FormatException('Could not read the selected file.');
+      final imported = file.extension?.toLowerCase() == 'csv'
+          ? TradebookImport.parseCsv(bytes)
+          : TradebookImport.parseXlsx(bytes);
+      final holdings = imported.positions
+          .where((p) => p.netQuantity > 0)
+          .map((p) => _Holding(
+            symbol: p.symbol, isin: p.isin, quantity: p.netQuantity,
+            averageCost: p.averageCost, costValue: p.costValue,
+            realisedPnl: p.realisedPnl,
+          )).toList()
+        ..sort((a, b) => a.symbol.compareTo(b.symbol));
+      if (holdings.isEmpty) throw const FormatException('No open long equity holdings were found in this tradebook.');
+      if (!mounted) return;
+      setState(() {
+        _holdings..clear()..addAll(holdings);
+        _tradeCount = imported.trades.length;
+        _fromDate = imported.fromDate;
+        _toDate = imported.toDate;
+        _importedAt = DateTime.now();
+        _busy = false;
+        _notice = 'Imported ' + holdings.length.toString() + ' open holdings from ' +
+            imported.trades.length.toString() + ' executed trades. Existing basket allocations were preserved.';
+      });
+      await _persist();
+    } catch (e) {
+      if (mounted) setState(() { _busy = false; _error = 'Tradebook import failed: ' + e.toString(); });
+    }
+  }
+
+  Future<void> _editAllocation(_Holding holding) async {
+    await _refreshBaskets();
+    if (_baskets.isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Save at least one basket in Build basket before allocating holdings.')),
+      );
+      return;
+    }
+    final existing = _book.allocationsFor(holding.symbol);
+    final controllers = <String, TextEditingController>{
+      for (final basket in _baskets)
+        basket.id: TextEditingController(text: (existing[basket.id] ?? 0).toString()),
+    };
+    final formKey = GlobalKey<FormState>();
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Allocate ' + holding.symbol),
+        content: Form(
+          key: formKey,
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text('Broker holding: ' + holding.quantity.toStringAsFixed(0) +
+                  ' shares. Enter the shares assigned to each virtual basket.'),
+              const SizedBox(height: 12),
+              for (final basket in _baskets)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: TextFormField(
+                    controller: controllers[basket.id],
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(labelText: basket.name, suffixText: 'shares'),
+                    validator: (value) {
+                      final n = int.tryParse((value ?? '').trim());
+                      return n == null || n < 0 ? 'Enter zero or a positive whole number' : null;
+                    },
+                  ),
+                ),
+              const Text('Total assigned shares cannot exceed the broker holding.', style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
+            ]),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () {
+            if (formKey.currentState?.validate() ?? false) Navigator.pop(dialogContext, true);
+          }, child: const Text('Save allocation')),
+        ],
+      ),
+    );
+    if (accepted == true) {
+      final next = <String, int>{
+        for (final entry in controllers.entries) entry.key: int.parse(entry.value.text.trim()),
+      };
+      try {
+        _book.setAllocations(
+          symbol: holding.symbol,
+          holdingQuantity: holding.quantity.floor(),
+          basketQuantities: next,
+        );
+        await _persist();
+        if (mounted) setState(() { _error = null; _notice = 'Updated ' + holding.symbol + ' basket allocations.'; });
+      } catch (e) {
+        if (mounted) setState(() => _error = e.toString().replaceFirst('Invalid argument(s): ', ''));
+      }
+    }
+    for (final controller in controllers.values) {
+      controller.dispose();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final totalCost = _holdings.fold<double>(0, (sum, h) => sum + h.costValue);
+    final totalAssigned = _holdings.fold<int>(0, (sum, h) => sum + _book.allocatedQuantity(h.symbol));
+    return Scaffold(
+      backgroundColor: const Color(0xFFEAF5FF),
+      appBar: AppBar(
+        backgroundColor: Colors.white.withValues(alpha: .78),
+        foregroundColor: _navy,
+        title: const Text('Portfolio holdings', style: TextStyle(fontWeight: FontWeight.w800)),
+        actions: [
+          IconButton(tooltip: 'Refresh saved baskets', onPressed: _refreshBaskets, icon: const Icon(Icons.refresh_rounded)),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+        children: [
+          Card(child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('ZERODHA TRADEBOOK', style: TextStyle(fontSize: 11, letterSpacing: 1.2, fontWeight: FontWeight.w800, color: Color(0xFF58738B))),
+              const SizedBox(height: 8),
+              const Text('Import your executed trades', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _navy)),
+              const SizedBox(height: 5),
+              const Text('Import the complete Zerodha Console tradebook in CSV or XLSX format. Holdings and FIFO cost basis are reconstructed on-device.', style: TextStyle(fontSize: 12, height: 1.4, color: Color(0xFF58738B))),
+              const SizedBox(height: 12),
+              FilledButton.icon(onPressed: _busy ? null : _importTradebook, icon: const Icon(Icons.upload_file_rounded), label: const Text('Import tradebook CSV / Excel')),
+              if (_busy) const Padding(padding: EdgeInsets.only(top: 10), child: LinearProgressIndicator()),
+              if (_importedAt != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(
+                    'Imported ' + _tradeCount.toString() + ' trades • ' +
+                    (_fromDate == null ? '' : DateFormat('dd MMM yyyy').format(_fromDate!)) + ' – ' +
+                    (_toDate == null ? '' : DateFormat('dd MMM yyyy').format(_toDate!)) + ' • ' +
+                    DateFormat('dd MMM yyyy, hh:mm a').format(_importedAt!),
+                    style: const TextStyle(fontSize: 11, color: Color(0xFF58738B)),
+                  ),
+                ),
+            ]),
+          )),
+          if (_notice != null) _message(_notice!, _blue),
+          if (_error != null) _message(_error!, _red),
+          if (_holdings.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(28),
+              child: Column(children: [
+                Icon(Icons.account_balance_wallet_outlined, size: 44, color: _blue),
+                SizedBox(height: 10),
+                Text('No portfolio imported yet', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _navy)),
+                SizedBox(height: 5),
+                Text('Import a Zerodha tradebook to see holdings and allocate shares to baskets.', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF58738B))),
+              ]),
+            )
+          else ...[
+            Card(child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('PORTFOLIO SNAPSHOT', style: TextStyle(fontSize: 11, letterSpacing: 1.2, fontWeight: FontWeight.w800, color: Color(0xFF58738B))),
+                const SizedBox(height: 8),
+                Row(children: [
+                  Expanded(child: _metric('Open holdings', _holdings.length.toString())),
+                  Expanded(child: _metric('Cost value', _money.format(totalCost))),
+                  Expanded(child: _metric('Assigned shares', totalAssigned.toString())),
+                ]),
+                const SizedBox(height: 8),
+                Text(_baskets.length.toString() + ' saved baskets available for allocation', style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+              ]),
+            )),
+            const SizedBox(height: 10),
+            const Text('BROKER HOLDINGS', style: TextStyle(fontSize: 12, letterSpacing: 1.2, fontWeight: FontWeight.w800, color: Color(0xFF58738B))),
+            const SizedBox(height: 8),
+            for (final holding in _holdings) _holdingCard(holding),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _holdingCard(_Holding holding) {
+    final qty = holding.quantity.floor();
+    final assigned = _book.allocatedQuantity(holding.symbol);
+    final unallocated = qty - assigned;
+    final allocations = _book.allocationsFor(holding.symbol);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(holding.symbol, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _navy)),
+              if (holding.isin.isNotEmpty) Text(holding.isin, style: const TextStyle(fontSize: 10, color: Color(0xFF7891A3))),
+            ])),
+            Text(qty.toString() + ' shares', style: const TextStyle(fontWeight: FontWeight.w800, color: _navy)),
+          ]),
+          const SizedBox(height: 8),
+          Wrap(spacing: 14, runSpacing: 6, children: [
+            Text('Avg cost ' + _money.format(holding.averageCost), style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+            Text('Cost value ' + _money.format(holding.costValue), style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
+            Text('Realised P&L ' + _money.format(holding.realisedPnl), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: holding.realisedPnl >= 0 ? _green : _red)),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(child: Text('Unallocated: ' + unallocated.toString() + ' / ' + qty.toString(), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: unallocated < 0 ? _red : _green))),
+            OutlinedButton.icon(onPressed: () => _editAllocation(holding), icon: const Icon(Icons.account_tree_outlined, size: 16), label: const Text('Allocate')),
+          ]),
+          if (allocations.isNotEmpty) ...[
+            const Divider(height: 12),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final entry in allocations.entries)
+                Chip(visualDensity: VisualDensity.compact, label: Text(_basketName(entry.key) + ': ' + entry.value.toString())),
+            ]),
+          ],
+          if (unallocated < 0)
+            const Text('Over-allocated: reduce basket assignments to match the latest broker holding.', style: TextStyle(color: _red, fontSize: 11)),
+        ]),
+      ),
+    );
+  }
+
+  String _basketName(String id) {
+    for (final basket in _baskets) {
+      if (basket.id == id) return basket.name;
+    }
+    return 'Archived basket';
+  }
+
+  Widget _metric(String label, String value) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label, style: const TextStyle(fontSize: 10, color: Color(0xFF58738B))),
+      const SizedBox(height: 4),
+      Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _navy)),
+    ],
+  );
+
+  Widget _message(String text, Color color) => Container(
+    margin: const EdgeInsets.only(bottom: 10),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(color: color.withValues(alpha: .08), borderRadius: BorderRadius.circular(12)),
+    child: Text(text, style: TextStyle(color: color, fontSize: 12)),
+  );
+}

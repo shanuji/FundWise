@@ -438,6 +438,12 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
                 if (_quotesUpdatedAt != null) Text('Last refreshed ${DateFormat('dd MMM, hh:mm a').format(_quotesUpdatedAt!)} • Yahoo Finance NSE (unofficial)', style: const TextStyle(fontSize: 10, color: Color(0xFF7891A3))),
               ]),
             )),
+            if (_baskets.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              const Text('VIRTUAL BASKET PERFORMANCE', style: TextStyle(fontSize: 12, letterSpacing: 1.2, fontWeight: FontWeight.w800, color: Color(0xFF58738B))),
+              const SizedBox(height: 8),
+              for (final basket in _baskets) _basketPerformanceCard(basket),
+            ],
             const SizedBox(height: 10),
             const Text('BROKER HOLDINGS', style: TextStyle(fontSize: 12, letterSpacing: 1.2, fontWeight: FontWeight.w800, color: Color(0xFF58738B))),
             const SizedBox(height: 8),
@@ -448,6 +454,45 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
     );
   }
 
+
+
+  Widget _basketPerformanceCard(_Basket basket) {
+    final valuation = PortfolioBasketValuation.calculate(_holdings.map((holding) {
+      final allocated = _book.allocationsFor(holding.symbol)[basket.id] ?? 0;
+      return PortfolioBasketHoldingInput(
+        allocatedQuantity: allocated,
+        averageCost: holding.averageCost,
+        marketPrice: _quotes[holding.symbol.toUpperCase()]?.price,
+      );
+    }).toList());
+    final pnlColor = valuation.unrealisedPnl >= 0 ? _green : _red;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(basket.name, style: const TextStyle(fontWeight: FontWeight.w800, color: _navy)),
+          const SizedBox(height: 8),
+          if (valuation.allocatedShares == 0)
+            const Text('No shares allocated to this basket yet.', style: TextStyle(fontSize: 11, color: Color(0xFF7891A3)))
+          else ...[
+            Row(children: [
+              Expanded(child: _metric('Allocated shares', valuation.allocatedShares.toString())),
+              Expanded(child: _metric('Market value', _money.format(valuation.marketValue))),
+              Expanded(child: _metric('Unrealised P&L', _money.format(valuation.unrealisedPnl))),
+            ]),
+            const SizedBox(height: 5),
+            Text(
+              valuation.unpricedPositions == 0
+                  ? '${valuation.pricedPositions} positions priced'
+                  : '${valuation.pricedPositions} of ${valuation.pricedPositions + valuation.unpricedPositions} positions priced • P&L excludes unpriced positions',
+              style: TextStyle(fontSize: 10, color: pnlColor),
+            ),
+          ],
+        ]),
+      ),
+    );
+  }
 
   List<Widget> _holdingValuationWidgets(_Holding holding) {
     final quote = _quotes[holding.symbol.toUpperCase()];

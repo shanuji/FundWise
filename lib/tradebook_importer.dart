@@ -704,10 +704,21 @@ class TradebookImport {
         trades.add(candidate);
       }
     }
+    if (trades.isEmpty && correctionCandidates.isNotEmpty) {
+      return TradebookImport(
+        trades: const [],
+        positions: const [],
+        fromDate: null,
+        toDate: null,
+        skippedRowDetails: skippedRowDetails,
+        correctionCandidates: correctionCandidates,
+        hasPerTradeCharges: false,
+      );
+    }
     if (trades.isEmpty) {
       throw FormatException(
         skippedRowDetails.isNotEmpty
-            ? 'No valid buy/sell trade rows were found; ${skippedRowDetails.length} candidate rows were skipped.'
+            ? 'No valid cash-equity trade rows were found; only unsupported or non-correctable rows remain.'
             : 'No valid buy/sell trade rows were found.',
       );
     }

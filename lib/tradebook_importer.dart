@@ -128,6 +128,43 @@ bool areTradebookSkippedRowsSafeToIgnore(List<String> details) {
   });
 }
 
+class TradebookCorrectionCandidate {
+  final String diagnostic;
+  final String sheetName;
+  final int rowNumber;
+  final String symbol;
+  final String isin;
+  final String tradeDate;
+  final String exchange;
+  final String segment;
+  final String series;
+  final String side;
+  final String quantity;
+  final String price;
+  final String charges;
+  final String tradeId;
+  final String orderId;
+  final String executionTime;
+
+  const TradebookCorrectionCandidate({
+    required this.diagnostic,
+    required this.sheetName,
+    required this.rowNumber,
+    required this.symbol,
+    required this.isin,
+    required this.tradeDate,
+    required this.exchange,
+    required this.segment,
+    required this.series,
+    required this.side,
+    required this.quantity,
+    required this.price,
+    required this.charges,
+    required this.tradeId,
+    required this.orderId,
+    required this.executionTime,
+  });
+}
 class ImportedPosition {
   final String symbol;
   final String exchange;
@@ -160,6 +197,7 @@ class TradebookImport {
   final DateTime? fromDate;
   final DateTime? toDate;
   final List<String> skippedRowDetails;
+  final List<TradebookCorrectionCandidate> correctionCandidates;
   final bool hasPerTradeCharges;
   int get skippedRows => skippedRowDetails.length;
 
@@ -169,6 +207,7 @@ class TradebookImport {
     required this.fromDate,
     required this.toDate,
     this.skippedRowDetails = const [],
+    this.correctionCandidates = const [],
     this.hasPerTradeCharges = false,
   });
 
@@ -188,11 +227,68 @@ class TradebookImport {
       fromDate: fromDate,
       toDate: toDate,
       skippedRowDetails: skippedRowDetails,
+      correctionCandidates: correctionCandidates,
       hasPerTradeCharges: true,
     );
   }
 
 
+  /// Adds user-corrected cash-equity rows and removes their diagnostics.
+  /// Conflicting broker references are rejected rather than guessed away.
+  TradebookImport withCorrections(List<ImportedTrade> correctedTrades) {
+    if (correctedTrades.length != correctionCandidates.length) {
+      throw ArgumentError('Every malformed cash-equity row must be corrected before continuing.');
+    }
+    final combined = [...trades, ...correctedTrades];
+    final seen = <String, ImportedTrade>{};
+    for (final trade in combined) {
+      if (trade.symbol.trim().isEmpty ||
+          !['NSE', 'BSE'].contains(trade.exchange.toUpperCase()) ||
+          !['buy', 'sell'].contains(trade.side.toLowerCase()) ||
+          !trade.quantity.isFinite || trade.quantity <= 0 ||
+          trade.quantity != trade.quantity.roundToDouble() ||
+          !trade.price.isFinite || trade.price <= 0 ||
+          !trade.charges.isFinite || trade.charges < 0) {
+        throw ArgumentError('A corrected trade contains invalid cash-equity values.');
+      }
+      if (trade.tradeId.trim().isNotEmpty) {
+        final reference = trade.tradeDate.toIso8601String().split('T').first +
+            '::' + trade.exchange.toUpperCase() + '::' +
+            trade.symbol.toUpperCase() + '::' + trade.tradeId.trim();
+        final previous = seen[reference];
+        if (previous != null) {
+          if (!_sameImportedTrade(previous, trade)) {
+            throw StateError('Corrected row conflicts with an existing broker trade reference: ${trade.tradeId}.');
+          }
+          throw StateError('Corrected row duplicates an existing broker trade reference: ${trade.tradeId}.');
+        }
+        seen[reference] = trade;
+      }
+    }
+    final correctedDiagnostics = correctionCandidates.map((row) => row.diagnostic).toSet();
+    final remainingDetails = skippedRowDetails
+        .where((detail) => !correctedDiagnostics.contains(detail))
+        .toList();
+    final ordered = combined.asMap().entries.toList()
+      ..sort((a, b) {
+        final byDate = a.value.tradeDate.compareTo(b.value.tradeDate);
+        if (byDate != 0) return byDate;
+        final byTime = (a.value.executionTime ?? a.value.tradeDate)
+            .compareTo(b.value.executionTime ?? b.value.tradeDate);
+        return byTime != 0 ? byTime : a.key.compareTo(b.key);
+      });
+    final sortedTrades = ordered.map((entry) => entry.value).toList();
+    final dates = sortedTrades.map((trade) => trade.tradeDate).toList()..sort();
+    return TradebookImport(
+      trades: sortedTrades,
+      positions: _buildPositions(sortedTrades),
+      fromDate: dates.first,
+      toDate: dates.last,
+      skippedRowDetails: remainingDetails,
+      correctionCandidates: const [],
+      hasPerTradeCharges: hasPerTradeCharges,
+    );
+  }
   /// Parses text extracted from a Zerodha contract note PDF.
   ///
   /// Equity Annexure A rows contain the executed trade price separately from
@@ -478,6 +574,7 @@ class TradebookImport {
 
     final trades = <ImportedTrade>[];
     final skippedRowDetails = <String>[];
+    final correctionCandidates = <TradebookCorrectionCandidate>[];
     var completePerTradeCharges = sections.every((s) => s.headers.containsKey('charges'));
     final seenTradeReferences = <String, ImportedTrade>{};
     for (final section in sections) {
@@ -529,7 +626,28 @@ class TradebookImport {
           completePerTradeCharges = false;
         }
         if (issues.isNotEmpty) {
-          skippedRowDetails.add('${section.sheetName} row ${rowIndex + 1}: ${issues.join(', ')}');
+          final diagnostic = '${section.sheetName} row ${rowIndex + 1}: ${issues.join(', ')}';
+          skippedRowDetails.add(diagnostic);
+          if (!derivativeSegments.contains(segmentKey)) {
+            correctionCandidates.add(TradebookCorrectionCandidate(
+              diagnostic: diagnostic,
+              sheetName: section.sheetName,
+              rowNumber: rowIndex + 1,
+              symbol: value(row, 'symbol'),
+              isin: value(row, 'isin'),
+              tradeDate: value(row, 'trade date'),
+              exchange: value(row, 'exchange'),
+              segment: segment,
+              series: value(row, 'series'),
+              side: value(row, 'trade type'),
+              quantity: value(row, 'quantity'),
+              price: value(row, 'price'),
+              charges: value(row, 'charges'),
+              tradeId: value(row, 'trade id'),
+              orderId: value(row, 'order id'),
+              executionTime: value(row, 'order execution time'),
+            ));
+          }
           continue;
         }
         final exchange = value(row, 'exchange').trim().isEmpty
@@ -610,6 +728,7 @@ class TradebookImport {
       fromDate: dates.first,
       toDate: dates.last,
       skippedRowDetails: skippedRowDetails,
+      correctionCandidates: correctionCandidates,
       hasPerTradeCharges: completePerTradeCharges,
     );
   }

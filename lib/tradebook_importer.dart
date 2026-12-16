@@ -140,7 +140,7 @@ class TradebookImport {
   static TradebookImport parseCsv(Uint8List bytes) {
     var source = utf8.decode(bytes, allowMalformed: true);
     if (source.startsWith('\uFEFF')) source = source.substring(1);
-    final rows = const CsvToListConverter(shouldParseNumbers: false).convert(source);
+    final rows = const CsvToListConverter(eol: '\n', shouldParseNumbers: false).convert(source);
     if (rows.isEmpty) throw const FormatException('The CSV file contains no readable rows.');
 
     String normalize(Object? value) => (value ?? '')

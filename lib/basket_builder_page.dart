@@ -700,7 +700,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                     return ListTile(
                       title: Text(line.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, color: _navy, fontSize: 14)),
                       subtitle: Text(line.price > 0 ? '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  ₹${line.price.toStringAsFixed(2)}' : '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  Price needed', style: TextStyle(color: line.price > 0 && line.symbol.isNotEmpty ? const Color(0xFF58738B) : _red, fontSize: 12)),
-                      leading: CircleAvatar(radius: 23, backgroundColor: const Color(0xFFDDF1FB), child: Text('${line.weight.toStringAsFixed(line.weight % 1 == 0 ? 0 : 1)}%', style: const TextStyle(fontSize: 11, color: _blue, fontWeight: FontWeight.bold))),
+                      leading: CircleAvatar(radius: 23, backgroundColor: const Color(0xFFDDF1FB), child: Text('${line.weight.toStringAsFixed(2)}%', style: const TextStyle(fontSize: 11, color: _blue, fontWeight: FontWeight.bold))),
                       dense: true,
                       minVerticalPadding: 8,
                       trailing: PopupMenuButton<String>(

@@ -248,6 +248,54 @@ Gross Rate/Trade Price Per Unit Brokerage per Unit Net Rate per Unit Net Total
     expect(imported.skippedRowDetails.single, contains('invalid trade date'));
   });
 
+  test('retains malformed cash-equity rows and accepts corrected trade values', () {
+    final book = Excel.createExcel();
+    final sheet = book['Trades'];
+    _appendRow(sheet, ['Symbol', 'Trade Date', 'Exchange', 'Segment', 'Trade Type', 'Quantity', 'Price', 'Trade ID']);
+    _appendRow(sheet, ['ABC', '2026-01-01', 'NSE', 'EQ', 'BUY', 2, 100, 'GOOD-1']);
+    _appendRow(sheet, ['XYZ', 'not-a-date', 'BSE', 'EQ', 'BUY', 3, 200, 'FIX-1']);
+    final parsed = TradebookImport.parseXlsx(Uint8List.fromList(book.encode()!));
+    expect(parsed.correctionCandidates, hasLength(1));
+    expect(parsed.correctionCandidates.single.rowNumber, 3);
+    final corrected = parsed.withCorrections([
+      ImportedTrade(
+        symbol: 'XYZ', isin: '', tradeDate: DateTime(2026, 1, 2),
+        exchange: 'BSE', segment: 'EQ', series: 'EQ', side: 'buy',
+        quantity: 3, price: 200, tradeId: 'FIX-1', orderId: '',
+        executionTime: DateTime(2026, 1, 2, 10),
+      ),
+    ]);
+    expect(corrected.skippedRows, 0);
+    expect(corrected.correctionCandidates, isEmpty);
+    expect(corrected.trades, hasLength(2));
+    expect(corrected.positions.fold<double>(0, (sum, p) => sum + p.netQuantity), 5);
+  });
+
+  test('corrected rows cannot reuse a broker reference with conflicting details', () {
+    final book = Excel.createExcel();
+    final sheet = book['Trades'];
+    _appendRow(sheet, ['Symbol', 'Trade Date', 'Exchange', 'Trade Type', 'Quantity', 'Price', 'Trade ID']);
+    _appendRow(sheet, ['ABC', '2026-01-01', 'NSE', 'BUY', 2, 100, 'SAME-1']);
+    _appendRow(sheet, ['XYZ', 'invalid', 'NSE', 'BUY', 3, 200, 'SAME-1']);
+    final parsed = TradebookImport.parseXlsx(Uint8List.fromList(book.encode()!));
+    expect(
+      () => parsed.withCorrections([
+        ImportedTrade(
+          symbol: 'ABC', isin: '', tradeDate: DateTime(2026, 1, 1),
+          exchange: 'NSE', segment: 'EQ', series: 'EQ', side: 'buy',
+          quantity: 3, price: 100, tradeId: 'SAME-1', orderId: '',
+          executionTime: null,
+        ),
+      ]),
+      throwsStateError,
+    );
+  });
+
+  test('strict correction date parser accepts supported formats and rejects overflow', () {
+    expect(parseTradebookCorrectionDate('2026-02-28'), DateTime(2026, 2, 28));
+    expect(parseTradebookCorrectionDate('28/02/2026'), DateTime(2026, 2, 28));
+    expect(parseTradebookCorrectionDate('2026-02-30'), isNull);
+  });
   test('finds tradebook on a later sheet, accepts broker header aliases and reports skipped rows', () {
     final book = Excel.createExcel();
     _appendRow(book['Sheet1'], ['Account Summary', 'Value']);

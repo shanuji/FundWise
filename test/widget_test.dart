@@ -26,7 +26,11 @@ void main() {
     expect(find.text('App status, data and connectivity'), findsOneWidget);
     expect(find.text('BasktIQ server sync'), findsOneWidget);
     expect(find.text('Not configured'), findsOneWidget);
-    await tester.ensureVisible(find.text('Test market-data connection'));
+    await tester.scrollUntilVisible(
+      find.text('Test market-data connection'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
     expect(find.text('Test market-data connection'), findsOneWidget);
   });

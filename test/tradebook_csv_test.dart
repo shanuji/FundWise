@@ -97,6 +97,21 @@ void main() {
     expect(position.realisedPnl, 100);
   });
 
+  test('preserves source row order for same-day trades without execution times', () {
+    const csv = 'symbol,trade date,trade type,quantity,price\\n'
+        'ABC,2026-01-01,buy,5,100\\n'
+        'ABC,2026-01-01,sell,3,110\\n'
+        'ABC,2026-01-01,buy,3,90\\n';
+    final imported = TradebookImport.parseCsv(
+      Uint8List.fromList(utf8.encode(csv)),
+    );
+    expect(imported.trades.map((trade) => trade.side).toList(),
+        ['buy', 'sell', 'buy']);
+    expect(imported.positions.single.netQuantity, 5);
+    expect(imported.positions.single.costValue, 470);
+    expect(imported.positions.single.averageCost, 94);
+  });
+
   test('rejects CSV without required tradebook columns', () {
     const csv = 'Name,Value\nABC,10\n';
     expect(

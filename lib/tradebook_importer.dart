@@ -65,12 +65,15 @@ class TradebookImport {
   final List<ImportedPosition> positions;
   final DateTime? fromDate;
   final DateTime? toDate;
+  /// Rows that looked like executed buy/sell trades but had invalid core data.
+  final int skippedRowCount;
 
   const TradebookImport({
     required this.trades,
     required this.positions,
     required this.fromDate,
     required this.toDate,
+    this.skippedRowCount = 0,
   });
 
   static TradebookImport parseXlsx(Uint8List bytes) {
@@ -140,6 +143,7 @@ class TradebookImport {
         index == null || index >= row.length ? '' : _cell(row[index]).trim();
 
     final trades = <ImportedTrade>[];
+    var skippedRowCount = 0;
     for (final row in rows.skip(headerIndex + 1)) {
       final symbol = cell(row, symbolColumn).toUpperCase();
       final side = cell(row, sideColumn).toLowerCase();
@@ -149,6 +153,7 @@ class TradebookImport {
       final price = _number(cell(row, priceColumn));
       if (date == null || !quantity.isFinite || quantity <= 0 ||
           !price.isFinite || price <= 0) {
+        skippedRowCount++;
         continue;
       }
       trades.add(ImportedTrade(
@@ -168,7 +173,7 @@ class TradebookImport {
         ),
       ));
     }
-    return _fromTrades(trades);
+    return _fromTrades(trades, skippedRowCount: skippedRowCount);
   }
 
   /// Parses a Zerodha Console tradebook CSV export.
@@ -227,6 +232,7 @@ class TradebookImport {
         index == null || index >= row.length ? '' : row[index].toString().trim();
 
     final trades = <ImportedTrade>[];
+    var skippedRowCount = 0;
     for (final row in rows.skip(headerIndex + 1)) {
       final symbol = cell(row, symbolColumn).toUpperCase();
       final side = cell(row, sideColumn).toLowerCase();
@@ -235,7 +241,10 @@ class TradebookImport {
       final quantity = _number(cell(row, quantityColumn));
       final price = _number(cell(row, priceColumn));
       if (date == null || !quantity.isFinite || quantity <= 0 ||
-          !price.isFinite || price <= 0) continue;
+          !price.isFinite || price <= 0) {
+        skippedRowCount++;
+        continue;
+      }
       trades.add(ImportedTrade(
         symbol: symbol,
         isin: cell(row, column(['isin'])),
@@ -251,10 +260,13 @@ class TradebookImport {
         executionTime: DateTime.tryParse(cell(row, column(['order execution time', 'execution time']))),
       ));
     }
-    return _fromTrades(trades);
+    return _fromTrades(trades, skippedRowCount: skippedRowCount);
   }
 
-  static TradebookImport _fromTrades(List<ImportedTrade> trades) {
+  static TradebookImport _fromTrades(
+    List<ImportedTrade> trades, {
+    int skippedRowCount = 0,
+  }) {
     if (trades.isEmpty) throw const FormatException('No valid buy/sell trade rows were found.');
     trades.sort((a, b) {
       final byDate = a.tradeDate.compareTo(b.tradeDate);
@@ -268,6 +280,7 @@ class TradebookImport {
       positions: positions,
       fromDate: dates.first,
       toDate: dates.last,
+      skippedRowCount: skippedRowCount,
     );
   }
 

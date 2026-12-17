@@ -82,7 +82,7 @@ class TradebookImport {
     String normalize(Object? value) => (value ?? '')
         .toString()
         .replaceAll(RegExp(r'[_-]+'), ' ')
-        .replaceAll(RegExp(r'\\s+'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
         .trim()
         .toLowerCase();
 

@@ -55,11 +55,11 @@ void main() {
   });
 
   test('reports malformed executed rows instead of silently hiding them', () {
-    const csv = 'symbol,trade date,trade type,quantity,price\\n'
-        'ABC,2026-01-01,buy,3,50\\n'
-        'ABC,not-a-date,buy,2,55\\n'
-        'ABC,2026-01-03,sell,0,60\\n'
-        'ABC,2026-01-04,dividend,1,0\\n';
+    const csv = 'symbol,trade date,trade type,quantity,price\n'
+        'ABC,2026-01-01,buy,3,50\n'
+        'ABC,not-a-date,buy,2,55\n'
+        'ABC,2026-01-03,sell,0,60\n'
+        'ABC,2026-01-04,dividend,1,0\n';
     final imported = TradebookImport.parseCsv(
       Uint8List.fromList(utf8.encode(csv)),
     );
@@ -69,10 +69,10 @@ void main() {
   });
 
   test('calculates FIFO realised profit across multiple purchase lots', () {
-    const csv = 'symbol,trade date,trade type,quantity,price\\n'
-        'ABC,2026-01-01,buy,5,100\\n'
-        'ABC,2026-01-02,buy,5,110\\n'
-        'ABC,2026-01-03,sell,7,120\\n';
+    const csv = 'symbol,trade date,trade type,quantity,price\n'
+        'ABC,2026-01-01,buy,5,100\n'
+        'ABC,2026-01-02,buy,5,110\n'
+        'ABC,2026-01-03,sell,7,120\n';
     final imported = TradebookImport.parseCsv(
       Uint8List.fromList(utf8.encode(csv)),
     );
@@ -84,9 +84,9 @@ void main() {
   });
 
   test('handles a short sale followed by a partial cover and long remainder', () {
-    const csv = 'symbol,trade date,trade type,quantity,price\\n'
-        'ABC,2026-01-01,sell,5,120\\n'
-        'ABC,2026-01-02,buy,7,100\\n';
+    const csv = 'symbol,trade date,trade type,quantity,price\n'
+        'ABC,2026-01-01,sell,5,120\n'
+        'ABC,2026-01-02,buy,7,100\n';
     final imported = TradebookImport.parseCsv(
       Uint8List.fromList(utf8.encode(csv)),
     );

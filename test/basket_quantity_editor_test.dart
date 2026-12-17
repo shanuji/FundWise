@@ -38,6 +38,32 @@ void main() {
     expect(total, closeTo(100, 0.000001));
   });
 
+  test('successive edits preserve the previous stock change', () {
+    final afterFirstEdit = editor.apply(
+      original: base,
+      quantities: {'AAA': 50},
+    );
+    expect(afterFirstEdit.deployed, 9500);
+    expect(afterFirstEdit.lines.first.quantity, 50);
+    expect(afterFirstEdit.lines.last.quantity, 45);
+
+    final afterMovingToSecondStock = editor.apply(
+      original: afterFirstEdit,
+      quantities: {'BBB': 40},
+    );
+    expect(afterMovingToSecondStock.deployed, 9000);
+    expect(afterMovingToSecondStock.lines.first.quantity, 50);
+    expect(afterMovingToSecondStock.lines.last.quantity, 40);
+    expect(
+      editor.actualWeightPercent(afterMovingToSecondStock, 'AAA'),
+      closeTo(55.5555556, 0.0001),
+    );
+    expect(
+      editor.actualWeightPercent(afterMovingToSecondStock, 'BBB'),
+      closeTo(44.4444444, 0.0001),
+    );
+  });
+
   test('rejects negative quantities and budgets exceeded by manual edits', () {
     expect(() => editor.apply(original: base, quantities: {'AAA': -1}), throwsArgumentError);
     expect(() => editor.apply(original: base, quantities: {'AAA': 100}), throwsArgumentError);

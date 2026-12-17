@@ -299,9 +299,10 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
         }
         _busy = false;
         _allocation = null;
+        final sources = quotes.values.map((quote) => quote.source).toSet().join(', ');
         _notice = updated == 0
-            ? 'No quotes returned. The public no-key source may be unavailable or rate-limited. Prices were not changed.'
-            : 'Updated $updated of ${symbols.length} stocks from Yahoo Finance NSE quotes. Source is unofficial; quote timestamps reflect the provider market timestamp. Verify before trading.';
+            ? 'No quotes returned. The selected provider may be unavailable or rate-limited. Prices were not changed.'
+            : 'Updated $updated of ${symbols.length} stocks from $sources. Quote timestamps reflect the provider timestamp. Verify before trading.';
       });
     } catch (e) {
       if (mounted) setState(() { _busy = false; _error = 'Price refresh failed: $e'; });

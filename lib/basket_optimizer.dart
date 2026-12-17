@@ -2,9 +2,10 @@ import 'basket_models.dart';
 
 /// Whole-share basket allocator.
 ///
-/// It minimises squared allocation error against the requested budget,
-/// including unspent cash as an allocation bucket. This prevents the
-/// optimiser from claiming a perfect match merely by buying one stock.
+/// It greedily builds a budget-safe allocation, then improves it with
+/// one-for-one share exchanges. The squared-error objective includes unspent
+/// cash as an allocation bucket. This is a deterministic local-search
+/// heuristic, not a proof of the globally optimal integer allocation.
 class BasketOptimizer {
   const BasketOptimizer();
 

@@ -300,9 +300,10 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
         _quotesUpdatedAt = DateTime.now();
         _busy = false;
         final missing = _holdings.length - _holdings.where((h) => _quotes.containsKey(h.symbol.toUpperCase())).length;
+        final sources = quotes.values.map((quote) => quote.source).toSet().join(', ');
         _notice = quotes.isEmpty
-            ? 'No quotes returned. Existing prices were not changed; the public source may be unavailable or rate-limited.'
-            : 'Updated ${quotes.length} quotes from Yahoo Finance NSE. ${missing > 0 ? '$missing holdings still have no quote.' : 'All holdings have quotes.'} Source is unofficial; verify prices before trading.';
+            ? 'No quotes returned. Existing prices were not changed; check provider availability.'
+            : 'Updated ${quotes.length} quotes from $sources. ${missing > 0 ? '$missing holdings still have no quote.' : 'All holdings have quotes.'} Verify prices before trading.';
       });
     } catch (e) {
       if (mounted) setState(() { _busy = false; _error = 'Price refresh failed: $e'; });
@@ -488,7 +489,7 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
                 Text(_baskets.length.toString() + ' saved baskets available for allocation', style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
                 const SizedBox(height: 5),
                 Text(valuation.unpricedCount == _holdings.length ? 'Market prices not loaded' : '${valuation.pricedCount} of ${_holdings.length} holdings priced • P&L on priced holdings only', style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
-                if (_quotesUpdatedAt != null) Text('Last refreshed ${DateFormat('dd MMM, hh:mm a').format(_quotesUpdatedAt!)} • Yahoo Finance NSE (unofficial)', style: const TextStyle(fontSize: 10, color: Color(0xFF7891A3))),
+                if (_quotesUpdatedAt != null) Text('Last refreshed ${DateFormat('dd MMM, hh:mm a').format(_quotesUpdatedAt!)} • ${_quotes.values.map((quote) => quote.source).toSet().join(', ')}', style: const TextStyle(fontSize: 10, color: Color(0xFF7891A3))),
               ]),
             )),
             if (_baskets.isNotEmpty) ...[

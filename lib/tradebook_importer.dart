@@ -145,7 +145,11 @@ class TradebookImport {
     for (final row in rows.skip(headerIndex + 1)) {
       final symbol = cell(row, symbolColumn).toUpperCase();
       final side = cell(row, sideColumn).toLowerCase();
-      if (symbol.isEmpty || (side != 'buy' && side != 'sell')) continue;
+      if (side != 'buy' && side != 'sell') continue;
+      if (symbol.isEmpty) {
+        skippedRowCount++;
+        continue;
+      }
       final date = _parseDate(cell(row, dateColumn));
       final quantity = _number(cell(row, quantityColumn));
       final price = _number(cell(row, priceColumn));
@@ -234,7 +238,11 @@ class TradebookImport {
     for (final row in rows.skip(headerIndex + 1)) {
       final symbol = cell(row, symbolColumn).toUpperCase();
       final side = cell(row, sideColumn).toLowerCase();
-      if (symbol.isEmpty || (side != 'buy' && side != 'sell')) continue;
+      if (side != 'buy' && side != 'sell') continue;
+      if (symbol.isEmpty) {
+        skippedRowCount++;
+        continue;
+      }
       final date = _parseDate(cell(row, dateColumn));
       final quantity = _number(cell(row, quantityColumn));
       final price = _number(cell(row, priceColumn));

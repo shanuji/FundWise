@@ -29,7 +29,10 @@ void main() {
 
   test('parses XLSX with Zerodha trading symbol and transaction type headers', () {
     final workbook = Excel.createExcel();
-    final sheet = workbook['Sheet1'];
+    workbook['Sheet1']
+        .cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0))
+        .value = TextCellValue('Zerodha tradebook export instructions');
+    final sheet = workbook['Trades'];
     final headers = [
       'Trading Symbol', 'Date', 'Transaction Type', 'Quantity', 'Price',
       'Trade ID', 'Order ID',

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:excel/excel.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:basktiq/tradebook_importer.dart';
 
@@ -24,6 +25,30 @@ void main() {
     final imported = TradebookImport.parseCsv(Uint8List.fromList(utf8.encode(csv)));
     expect(imported.positions.single.netQuantity, 3);
     expect(imported.fromDate, DateTime(2026, 1, 2));
+  });
+
+  test('parses XLSX with Zerodha trading symbol and transaction type headers', () {
+    final workbook = Excel.createExcel();
+    final sheet = workbook['Sheet1'];
+    final headers = [
+      'Trading Symbol', 'Date', 'Transaction Type', 'Quantity', 'Price',
+      'Trade ID', 'Order ID',
+    ];
+    for (var i = 0; i < headers.length; i++) {
+      sheet.cell(CellIndex.indexByColumnRow(columnIndex: i, rowIndex: 0)).value =
+          TextCellValue(headers[i]);
+    }
+    final values = ['ABC', '02-01-2026', 'buy', '3', '50', 'T1', 'O1'];
+    for (var i = 0; i < values.length; i++) {
+      sheet.cell(CellIndex.indexByColumnRow(columnIndex: i, rowIndex: 1)).value =
+          TextCellValue(values[i]);
+    }
+    final bytes = workbook.encode()!;
+    final imported = TradebookImport.parseXlsx(Uint8List.fromList(bytes));
+    expect(imported.positions.single.symbol, 'ABC');
+    expect(imported.positions.single.netQuantity, 3);
+    expect(imported.positions.single.averageCost, 50);
+    expect(imported.trades.single.tradeId, 'T1');
   });
 
   test('rejects CSV without required tradebook columns', () {

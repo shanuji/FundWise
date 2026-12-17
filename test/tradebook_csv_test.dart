@@ -98,10 +98,10 @@ void main() {
   });
 
   test('preserves source row order for same-day trades without execution times', () {
-    const csv = 'symbol,trade date,trade type,quantity,price\\n'
-        'ABC,2026-01-01,buy,5,100\\n'
-        'ABC,2026-01-01,sell,3,110\\n'
-        'ABC,2026-01-01,buy,3,90\\n';
+    const csv = 'symbol,trade date,trade type,quantity,price\n'
+        'ABC,2026-01-01,buy,5,100\n'
+        'ABC,2026-01-01,sell,3,110\n'
+        'ABC,2026-01-01,buy,3,90\n';
     final imported = TradebookImport.parseCsv(
       Uint8List.fromList(utf8.encode(csv)),
     );

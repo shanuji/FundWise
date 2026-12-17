@@ -77,60 +77,95 @@ class TradebookImport {
     final workbook = Excel.decodeBytes(bytes);
     final rows = <List<Data?>>[];
     for (final sheet in workbook.tables.values) {
-      rows.addAll(sheet.rows);
-      if (rows.isNotEmpty) break;
+      if (sheet.rows.isNotEmpty) {
+        rows.addAll(sheet.rows);
+        break;
+      }
     }
-    if (rows.isEmpty) throw const FormatException('The workbook contains no readable rows.');
+    if (rows.isEmpty) {
+      throw const FormatException('The workbook contains no readable rows.');
+    }
+
+    String normalize(Object? value) => (value ?? '')
+        .toString()
+        .replaceAll(RegExp(r'[_-]+'), ' ')
+        .replaceAll(RegExp(r'\\s+'), ' ')
+        .trim()
+        .toLowerCase();
 
     int? headerIndex;
-    final headers = <String, int>{};
+    Map<String, int> headers = {};
     for (var i = 0; i < rows.length; i++) {
       final candidate = <String, int>{};
       for (var j = 0; j < rows[i].length; j++) {
-        final value = _cell(rows[i][j]).toLowerCase().trim();
-        if (value.isNotEmpty) candidate[value] = j;
+        final key = normalize(_cell(rows[i][j]));
+        if (key.isNotEmpty) candidate[key] = j;
       }
-      if (candidate.containsKey('symbol') &&
-          candidate.containsKey('trade date') &&
-          candidate.containsKey('trade type') &&
-          candidate.containsKey('quantity') &&
-          candidate.containsKey('price')) {
+      final hasSymbol = candidate.containsKey('symbol') ||
+          candidate.containsKey('tradingsymbol') ||
+          candidate.containsKey('trading symbol');
+      final hasDate = candidate.containsKey('trade date') ||
+          candidate.containsKey('date');
+      final hasSide = candidate.containsKey('trade type') ||
+          candidate.containsKey('transaction type') ||
+          candidate.containsKey('type');
+      if (hasSymbol && hasDate && hasSide &&
+          candidate.containsKey('quantity') && candidate.containsKey('price')) {
         headerIndex = i;
-        headers.addAll(candidate);
+        headers = candidate;
         break;
       }
     }
     if (headerIndex == null) {
-      throw const FormatException('Could not find the tradebook columns: Symbol, Trade Date, Trade Type, Quantity and Price.');
+      throw const FormatException(
+        'Could not find the tradebook columns: Symbol, Trade Date, Trade Type, Quantity and Price.',
+      );
     }
 
-    String value(List<Data?> row, String key) {
-      final index = headers[key];
-      return index == null || index >= row.length ? '' : _cell(row[index]).trim();
+    int? column(List<String> names) {
+      for (final name in names) {
+        final index = headers[normalize(name)];
+        if (index != null) return index;
+      }
+      return null;
     }
+
+    final symbolColumn = column(['symbol', 'tradingsymbol', 'trading symbol'])!;
+    final dateColumn = column(['trade date', 'date'])!;
+    final sideColumn = column(['trade type', 'transaction type', 'type'])!;
+    final quantityColumn = column(['quantity'])!;
+    final priceColumn = column(['price'])!;
+
+    String cell(List<Data?> row, int? index) =>
+        index == null || index >= row.length ? '' : _cell(row[index]).trim();
 
     final trades = <ImportedTrade>[];
     for (final row in rows.skip(headerIndex + 1)) {
-      final symbol = value(row, 'symbol').toUpperCase();
-      final side = value(row, 'trade type').toLowerCase();
+      final symbol = cell(row, symbolColumn).toUpperCase();
+      final side = cell(row, sideColumn).toLowerCase();
       if (symbol.isEmpty || (side != 'buy' && side != 'sell')) continue;
-      final date = _parseDate(value(row, 'trade date'));
-      final quantity = _number(value(row, 'quantity'));
-      final price = _number(value(row, 'price'));
-      if (date == null || quantity <= 0 || price <= 0) continue;
+      final date = _parseDate(cell(row, dateColumn));
+      final quantity = _number(cell(row, quantityColumn));
+      final price = _number(cell(row, priceColumn));
+      if (date == null || !quantity.isFinite || quantity <= 0 ||
+          !price.isFinite || price <= 0) {
+        continue;
+      }
       trades.add(ImportedTrade(
         symbol: symbol,
-        isin: value(row, 'isin'),
+        isin: cell(row, column(['isin'])),
         tradeDate: date,
-        exchange: value(row, 'exchange'),
-        segment: value(row, 'segment'),
-        series: value(row, 'series'),
+        exchange: cell(row, column(['exchange'])),
+        segment: cell(row, column(['segment'])),
+        series: cell(row, column(['series'])),
         side: side,
         quantity: quantity,
         price: price,
-        tradeId: value(row, 'trade id'),
-        orderId: value(row, 'order id'),
-        executionTime: DateTime.tryParse(value(row, 'order execution time')),
+        tradeId: cell(row, column(['trade id', 'tradeid'])),
+        orderId: cell(row, column(['order id', 'orderid'])),
+        executionTime: DateTime.tryParse(
+          cell(row, column(['order execution time', 'execution time'])),
+        ),
       ));
     }
     return _fromTrades(trades);

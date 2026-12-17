@@ -51,6 +51,49 @@ void main() {
     expect(imported.trades.single.tradeId, 'T1');
   });
 
+  test('reports malformed executed rows instead of silently hiding them', () {
+    const csv = 'symbol,trade date,trade type,quantity,price\\n'
+        'ABC,2026-01-01,buy,3,50\\n'
+        'ABC,not-a-date,buy,2,55\\n'
+        'ABC,2026-01-03,sell,0,60\\n'
+        'ABC,2026-01-04,dividend,1,0\\n';
+    final imported = TradebookImport.parseCsv(
+      Uint8List.fromList(utf8.encode(csv)),
+    );
+    expect(imported.trades, hasLength(1));
+    expect(imported.skippedRowCount, 2);
+    expect(imported.positions.single.netQuantity, 3);
+  });
+
+  test('calculates FIFO realised profit across multiple purchase lots', () {
+    const csv = 'symbol,trade date,trade type,quantity,price\\n'
+        'ABC,2026-01-01,buy,5,100\\n'
+        'ABC,2026-01-02,buy,5,110\\n'
+        'ABC,2026-01-03,sell,7,120\\n';
+    final imported = TradebookImport.parseCsv(
+      Uint8List.fromList(utf8.encode(csv)),
+    );
+    final position = imported.positions.single;
+    expect(position.netQuantity, 3);
+    expect(position.averageCost, 110);
+    expect(position.costValue, 330);
+    expect(position.realisedPnl, 120);
+  });
+
+  test('handles a short sale followed by a partial cover and long remainder', () {
+    const csv = 'symbol,trade date,trade type,quantity,price\\n'
+        'ABC,2026-01-01,sell,5,120\\n'
+        'ABC,2026-01-02,buy,7,100\\n';
+    final imported = TradebookImport.parseCsv(
+      Uint8List.fromList(utf8.encode(csv)),
+    );
+    final position = imported.positions.single;
+    expect(position.netQuantity, 2);
+    expect(position.averageCost, 100);
+    expect(position.costValue, 200);
+    expect(position.realisedPnl, 100);
+  });
+
   test('rejects CSV without required tradebook columns', () {
     const csv = 'Name,Value\nABC,10\n';
     expect(

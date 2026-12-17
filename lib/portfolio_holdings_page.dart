@@ -222,9 +222,13 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
             realisedPnl: p.realisedPnl,
           )).toList()
         ..sort((a, b) => a.symbol.compareTo(b.symbol));
-      if (holdings.isEmpty) throw const FormatException('No open long equity holdings were found in this tradebook.');
       if (!mounted) return;
+      final shortPositions = imported.positions.where((p) => p.netQuantity < 0).length;
+      final closedPositions = imported.positions.where((p) => p.netQuantity == 0).length;
       setState(() {
+        // A complete tradebook is a replacement snapshot. Even when every
+        // position is closed, clear the previous holdings rather than leaving
+        // stale quantities and valuations on screen.
         _holdings..clear()..addAll(holdings);
         _quotes.clear();
         _quotesUpdatedAt = null;
@@ -233,9 +237,15 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
         _toDate = imported.toDate;
         _importedAt = DateTime.now();
         _busy = false;
-        _notice = 'Imported ' + holdings.length.toString() + ' open holdings from ' +
+        _notice = 'Imported complete tradebook: ${holdings.length} open long holdings from ' +
             imported.trades.length.toString() + ' valid executed trades. ' +
             'Existing basket allocations were preserved.' +
+            (shortPositions > 0
+                ? ' ${shortPositions} net short positions are not included in this long-only holdings view.'
+                : '') +
+            (closedPositions > 0
+                ? ' ${closedPositions} symbols have no remaining position.'
+                : '') +
             (imported.skippedRowCount > 0
                 ? ' WARNING: ${imported.skippedRowCount} buy/sell rows were skipped because date, quantity or price was invalid. Check the source file.'
                 : '');

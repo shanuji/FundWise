@@ -218,6 +218,32 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
       final imported = file.extension?.toLowerCase() == 'csv'
           ? TradebookImport.parseCsv(bytes)
           : TradebookImport.parseXlsx(bytes);
+      if (imported.skippedRowCount > 0) {
+        if (!mounted) return;
+        final proceed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Incomplete tradebook detected'),
+            content: Text(
+              '${imported.skippedRowCount} executed buy/sell rows could not be imported because a symbol, date, quantity or price was missing or invalid. Replacing the current portfolio may therefore produce incorrect holdings and FIFO cost basis. Fix the source file and re-import, or explicitly continue with this incomplete snapshot.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel import'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Import anyway'),
+              ),
+            ],
+          ),
+        );
+        if (proceed != true) {
+          if (mounted) setState(() { _busy = false; _notice = 'Import cancelled. Existing portfolio was left unchanged.'; });
+          return;
+        }
+      }
       final holdings = imported.positions
           .where((p) => p.netQuantity > 0)
           .map((p) => _Holding(

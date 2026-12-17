@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:basktiq/basket_models.dart';
 import 'package:basktiq/market_data/market_price_provider.dart';
 
 void main() {

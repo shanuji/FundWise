@@ -420,14 +420,23 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
           if (_notice != null) _message(_notice!, _blue),
           if (_error != null) _message(_error!, _red),
           if (_holdings.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(28),
+            Padding(
+              padding: const EdgeInsets.all(28),
               child: Column(children: [
-                Icon(Icons.account_balance_wallet_outlined, size: 44, color: _blue),
-                SizedBox(height: 10),
-                Text('No portfolio imported yet', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _navy)),
-                SizedBox(height: 5),
-                Text('Import a Zerodha tradebook to see holdings and allocate shares to baskets.', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF58738B))),
+                const Icon(Icons.account_balance_wallet_outlined, size: 44, color: _blue),
+                const SizedBox(height: 10),
+                Text(
+                  _importedAt == null ? 'No portfolio imported yet' : 'No open long holdings',
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _navy),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  _importedAt == null
+                      ? 'Import a Zerodha tradebook to see holdings and allocate shares to baskets.'
+                      : 'The latest complete tradebook contains no remaining long positions. Your previous holdings snapshot has been cleared.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Color(0xFF58738B)),
+                ),
               ]),
             )
           else ...[

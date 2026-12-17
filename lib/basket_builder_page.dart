@@ -11,6 +11,7 @@ import 'basket_models.dart';
 import 'basket_optimizer.dart';
 import 'basket_quantity_editor.dart';
 import 'nse_symbol_lookup.dart';
+import 'market_data/market_price_provider.dart';
 import 'market_data/yahoo_nse_price_provider.dart';
 
 const _navy = Color(0xFF0B1B35);
@@ -68,7 +69,9 @@ class _SavedBasket {
 }
 
 class BasketBuilderPage extends StatefulWidget {
-  const BasketBuilderPage({super.key});
+  final MarketPriceProvider? priceProvider;
+
+  const BasketBuilderPage({super.key, this.priceProvider});
 
   @override
   State<BasketBuilderPage> createState() => _BasketBuilderPageState();
@@ -77,7 +80,7 @@ class BasketBuilderPage extends StatefulWidget {
 class _BasketBuilderPageState extends State<BasketBuilderPage> {
   final _optimizer = const BasketOptimizer();
   final _quantityEditor = const BasketQuantityEditor();
-  final _priceProvider = YahooNsePriceProvider();
+  late final MarketPriceProvider _priceProvider;
   final _budgetController = TextEditingController(text: '100000');
   final _nameController = TextEditingController(text: 'My new basket');
   final _lines = <_DraftLine>[];
@@ -92,6 +95,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   @override
   void initState() {
     super.initState();
+    _priceProvider = widget.priceProvider ?? YahooNsePriceProvider();
     _loadSaved();
   }
 

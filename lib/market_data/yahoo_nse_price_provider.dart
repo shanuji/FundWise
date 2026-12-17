@@ -4,17 +4,19 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../basket_models.dart';
+import 'market_price_provider.dart';
 
 /// No-key NSE quote adapter using Yahoo Finance's publicly accessible chart
 /// endpoint. This is unofficial, may be delayed/rate-limited, and is not an
 /// exchange-licensed feed. Quotes are always timestamped and source-labelled.
-class YahooNsePriceProvider {
+class YahooNsePriceProvider implements MarketPriceProvider {
   final http.Client _client;
   final Duration timeout;
 
   YahooNsePriceProvider({http.Client? client, this.timeout = const Duration(seconds: 10)})
       : _client = client ?? http.Client();
 
+  @override
   Future<Map<String, BasketPrice>> fetchQuotes(List<String> symbols) async {
     final unique = symbols.map((s) => s.trim().toUpperCase())
         .where((s) => RegExp(r'^[A-Z0-9&_-]+$').hasMatch(s)).toSet().toList();
@@ -76,5 +78,6 @@ class YahooNsePriceProvider {
     }
   }
 
+  @override
   void close() => _client.close();
 }

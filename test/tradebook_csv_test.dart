@@ -112,6 +112,19 @@ void main() {
     expect(imported.positions.single.averageCost, 94);
   });
 
+  test('counts executed rows with missing symbols as skipped', () {
+    const csv = 'symbol,trade date,trade type,quantity,price\\n'
+        'ABC,2026-01-01,buy,3,50\\n'
+        ',2026-01-02,buy,2,55\\n'
+        'ABC,2026-01-03,sell,1,60\\n';
+    final imported = TradebookImport.parseCsv(
+      Uint8List.fromList(utf8.encode(csv)),
+    );
+    expect(imported.trades, hasLength(2));
+    expect(imported.skippedRowCount, 1);
+    expect(imported.positions.single.netQuantity, 2);
+  });
+
   test('rejects CSV without required tradebook columns', () {
     const csv = 'Name,Value\nABC,10\n';
     expect(

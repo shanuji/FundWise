@@ -78,16 +78,6 @@ class TradebookImport {
 
   static TradebookImport parseXlsx(Uint8List bytes) {
     final workbook = Excel.decodeBytes(bytes);
-    final rows = <List<Data?>>[];
-    for (final sheet in workbook.tables.values) {
-      if (sheet.rows.isNotEmpty) {
-        rows.addAll(sheet.rows);
-        break;
-      }
-    }
-    if (rows.isEmpty) {
-      throw const FormatException('The workbook contains no readable rows.');
-    }
 
     String normalize(Object? value) => (value ?? '')
         .toString()
@@ -96,30 +86,38 @@ class TradebookImport {
         .trim()
         .toLowerCase();
 
-    int? headerIndex;
-    Map<String, int> headers = {};
-    for (var i = 0; i < rows.length; i++) {
-      final candidate = <String, int>{};
-      for (var j = 0; j < rows[i].length; j++) {
-        final key = normalize(_cell(rows[i][j]));
-        if (key.isNotEmpty) candidate[key] = j;
+    late final List<List<Data?>> rows;
+    late final int headerIndex;
+    late final Map<String, int> headers;
+    var foundHeader = false;
+    for (final sheet in workbook.tables.values) {
+      final candidateRows = sheet.rows;
+      for (var i = 0; i < candidateRows.length; i++) {
+        final candidate = <String, int>{};
+        for (var j = 0; j < candidateRows[i].length; j++) {
+          final key = normalize(_cell(candidateRows[i][j]));
+          if (key.isNotEmpty) candidate[key] = j;
+        }
+        final hasSymbol = candidate.containsKey('symbol') ||
+            candidate.containsKey('tradingsymbol') ||
+            candidate.containsKey('trading symbol');
+        final hasDate = candidate.containsKey('trade date') ||
+            candidate.containsKey('date');
+        final hasSide = candidate.containsKey('trade type') ||
+            candidate.containsKey('transaction type') ||
+            candidate.containsKey('type');
+        if (hasSymbol && hasDate && hasSide &&
+            candidate.containsKey('quantity') && candidate.containsKey('price')) {
+          rows = candidateRows;
+          headerIndex = i;
+          headers = candidate;
+          foundHeader = true;
+          break;
+        }
       }
-      final hasSymbol = candidate.containsKey('symbol') ||
-          candidate.containsKey('tradingsymbol') ||
-          candidate.containsKey('trading symbol');
-      final hasDate = candidate.containsKey('trade date') ||
-          candidate.containsKey('date');
-      final hasSide = candidate.containsKey('trade type') ||
-          candidate.containsKey('transaction type') ||
-          candidate.containsKey('type');
-      if (hasSymbol && hasDate && hasSide &&
-          candidate.containsKey('quantity') && candidate.containsKey('price')) {
-        headerIndex = i;
-        headers = candidate;
-        break;
-      }
+      if (foundHeader) break;
     }
-    if (headerIndex == null) {
+    if (!foundHeader) {
       throw const FormatException(
         'Could not find the tradebook columns: Symbol, Trade Date, Trade Type, Quantity and Price.',
       );

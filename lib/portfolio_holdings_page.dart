@@ -9,6 +9,7 @@ import 'portfolio_allocation.dart';
 import 'portfolio_backup.dart';
 import 'tradebook_importer.dart';
 import 'basket_models.dart';
+import 'market_data/market_price_provider.dart';
 import 'market_data/yahoo_nse_price_provider.dart';
 import 'portfolio_valuation.dart';
 
@@ -57,7 +58,9 @@ class _Basket {
 }
 
 class PortfolioHoldingsPage extends StatefulWidget {
-  const PortfolioHoldingsPage({super.key});
+  final MarketPriceProvider? priceProvider;
+
+  const PortfolioHoldingsPage({super.key, this.priceProvider});
 
   @override
   State<PortfolioHoldingsPage> createState() => _PortfolioHoldingsPageState();
@@ -70,7 +73,7 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
 
   final _money = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
   final _holdings = <_Holding>[];
-  final _priceProvider = YahooNsePriceProvider();
+  late final MarketPriceProvider _priceProvider;
   final _quotes = <String, BasketPrice>{};
   DateTime? _quotesUpdatedAt;
   final _baskets = <_Basket>[];
@@ -92,6 +95,7 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
   @override
   void initState() {
     super.initState();
+    _priceProvider = widget.priceProvider ?? YahooNsePriceProvider();
     _load();
   }
 

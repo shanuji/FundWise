@@ -512,9 +512,9 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   }
 
 
-  void _updatePlannedQuantity(String symbol, int quantity) {
+  bool _updatePlannedQuantity(String symbol, int quantity) {
     final current = _allocation;
-    if (current == null) return;
+    if (current == null) return false;
     try {
       final updated = _quantityEditor.apply(
         original: current,
@@ -525,8 +525,10 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
         _error = null;
         _notice = 'Quantities and actual portfolio weights recalculated.';
       });
+      return true;
     } on ArgumentError catch (e) {
       setState(() => _error = e.message?.toString() ?? 'Invalid quantity adjustment.');
+      return false;
     }
   }
 
@@ -816,10 +818,10 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
 }
 
 
-class _EditableQuantityLine extends StatelessWidget {
+class _EditableQuantityLine extends StatefulWidget {
   final BasketAllocationLine line;
   final double actualWeightPercent;
-  final ValueChanged<int> onQuantityChanged;
+  final bool Function(int) onQuantityChanged;
 
   const _EditableQuantityLine({
     super.key,
@@ -829,7 +831,39 @@ class _EditableQuantityLine extends StatelessWidget {
   });
 
   @override
+  State<_EditableQuantityLine> createState() => _EditableQuantityLineState();
+}
+
+class _EditableQuantityLineState extends State<_EditableQuantityLine> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.line.quantity.toString());
+  }
+
+  @override
+  void didUpdateWidget(covariant _EditableQuantityLine oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.line.quantity != widget.line.quantity &&
+        _controller.text != widget.line.quantity.toString()) {
+      _controller.value = TextEditingValue(
+        text: widget.line.quantity.toString(),
+        selection: TextSelection.collapsed(offset: widget.line.quantity.toString().length),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final line = widget.line;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
@@ -850,8 +884,7 @@ class _EditableQuantityLine extends StatelessWidget {
           SizedBox(
             width: 76,
             child: TextFormField(
-              key: ValueKey('qty-${line.constituent.symbol.toUpperCase()}'),
-              initialValue: line.quantity.toString(),
+              controller: _controller,
               keyboardType: TextInputType.number,
               textAlign: TextAlign.center,
               decoration: const InputDecoration(
@@ -862,7 +895,13 @@ class _EditableQuantityLine extends StatelessWidget {
               ),
               onChanged: (value) {
                 final parsed = int.tryParse(value.trim());
-                if (parsed != null && parsed >= 0) onQuantityChanged(parsed);
+                if (parsed != null && parsed >= 0 &&
+                    !widget.onQuantityChanged(parsed)) {
+                  _controller.value = TextEditingValue(
+                    text: line.quantity.toString(),
+                    selection: TextSelection.collapsed(offset: line.quantity.toString().length),
+                  );
+                }
               },
             ),
           ),
@@ -870,7 +909,7 @@ class _EditableQuantityLine extends StatelessWidget {
           SizedBox(
             width: 66,
             child: Text(
-              '${actualWeightPercent.toStringAsFixed(2)}%',
+              '${widget.actualWeightPercent.toStringAsFixed(2)}%',
               textAlign: TextAlign.end,
               style: const TextStyle(fontWeight: FontWeight.w800, color: _blue),
             ),

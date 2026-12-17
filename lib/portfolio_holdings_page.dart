@@ -234,7 +234,11 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
         _importedAt = DateTime.now();
         _busy = false;
         _notice = 'Imported ' + holdings.length.toString() + ' open holdings from ' +
-            imported.trades.length.toString() + ' executed trades. Existing basket allocations were preserved.';
+            imported.trades.length.toString() + ' valid executed trades. ' +
+            'Existing basket allocations were preserved.' +
+            (imported.skippedRowCount > 0
+                ? ' WARNING: ${imported.skippedRowCount} buy/sell rows were skipped because date, quantity or price was invalid. Check the source file.'
+                : '');
       });
       await _persist();
     } catch (e) {

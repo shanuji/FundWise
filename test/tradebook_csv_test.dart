@@ -114,9 +114,9 @@ void main() {
 
   test('counts executed rows with missing symbols as skipped', () {
     const csv = 'symbol,trade date,trade type,quantity,price\n'
-        'ABC,2026-01-01,buy,3,50\\n'
-        ',2026-01-02,buy,2,55\\n'
-        'ABC,2026-01-03,sell,1,60\\n';
+        'ABC,2026-01-01,buy,3,50\n'
+        ',2026-01-02,buy,2,55\n'
+        'ABC,2026-01-03,sell,1,60\n';
     final imported = TradebookImport.parseCsv(
       Uint8List.fromList(utf8.encode(csv)),
     );

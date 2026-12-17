@@ -266,15 +266,26 @@ class TradebookImport {
     int skippedRowCount = 0,
   }) {
     if (trades.isEmpty) throw const FormatException('No valid buy/sell trade rows were found.');
-    trades.sort((a, b) {
-      final byDate = a.tradeDate.compareTo(b.tradeDate);
-      if (byDate != 0) return byDate;
-      return (a.executionTime ?? a.tradeDate).compareTo(b.executionTime ?? b.tradeDate);
-    });
-    final positions = _buildPositions(trades);
-    final dates = trades.map((trade) => trade.tradeDate).toList()..sort();
+    // Preserve the source row order when execution timestamps are absent.
+    // Sorting a missing timestamp as midnight can move a later row ahead of
+    // earlier same-day trades and corrupt FIFO lot matching.
+    final ordered = trades.asMap().entries.toList()
+      ..sort((a, b) {
+        final byDate = a.value.tradeDate.compareTo(b.value.tradeDate);
+        if (byDate != 0) return byDate;
+        final aTime = a.value.executionTime;
+        final bTime = b.value.executionTime;
+        if (aTime != null && bTime != null) {
+          final byTime = aTime.compareTo(bTime);
+          if (byTime != 0) return byTime;
+        }
+        return a.key.compareTo(b.key);
+      });
+    final sortedTrades = ordered.map((entry) => entry.value).toList();
+    final positions = _buildPositions(sortedTrades);
+    final dates = sortedTrades.map((trade) => trade.tradeDate).toList()..sort();
     return TradebookImport(
-      trades: trades,
+      trades: sortedTrades,
       positions: positions,
       fromDate: dates.first,
       toDate: dates.last,

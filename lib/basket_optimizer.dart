@@ -93,6 +93,55 @@ class BasketOptimizer {
       iterations++;
     }
 
+    // Greedy purchases can leave a locally poor mix when an expensive
+    // share consumes cash that could be reallocated to a better combination.
+    // Improve the solution with one-for-one exchanges while preserving the
+    // budget and integer-share constraints.
+    var exchangeIterations = 0;
+    while (exchangeIterations < 10000) {
+      var bestSell = -1;
+      var bestBuy = -1;
+      var bestCash = cash;
+      var bestError = currentError;
+
+      for (var sell = 0; sell < constituents.length; sell++) {
+        if (quantities[sell] <= 0) continue;
+        final sellPrice =
+            prices[constituents[sell].symbol.toUpperCase()]!;
+        for (var buy = 0; buy < constituents.length; buy++) {
+          if (buy == sell) continue;
+          final buyPrice =
+              prices[constituents[buy].symbol.toUpperCase()]!;
+          final candidateCash = cash + sellPrice - buyPrice;
+          if (candidateCash < -0.000001) continue;
+
+          quantities[sell]--;
+          quantities[buy]++;
+          final candidateError = objective(
+            quantities,
+            candidateCash < 0 ? 0 : candidateCash,
+          );
+          quantities[sell]++;
+          quantities[buy]--;
+
+          if (candidateError < bestError - 1e-12) {
+            bestSell = sell;
+            bestBuy = buy;
+            bestCash = candidateCash < 0 ? 0 : candidateCash;
+            bestError = candidateError;
+          }
+        }
+      }
+
+      if (bestSell < 0) break;
+      quantities[bestSell]--;
+      quantities[bestBuy]++;
+      cash = bestCash;
+      deployed = budget - cash;
+      currentError = bestError;
+      exchangeIterations++;
+    }
+
     final lines = <BasketAllocationLine>[];
     for (var i = 0; i < constituents.length; i++) {
       final item = constituents[i];

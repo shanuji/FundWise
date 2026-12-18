@@ -34,4 +34,13 @@ void main() {
     expect(restored.allocationsFor('INFY'), {'growth': 4});
     expect(restored.unallocatedQuantity('INFY', 10), 6);
   });
+
+  test('ignores fractional, infinite and unnamed persisted allocations', () {
+    final restored = PortfolioAllocationBook.fromJson({
+      'INFY': {'growth': 2, 'fractional': 1.5, 'infinite': double.infinity, '': 4},
+      '': {'growth': 9},
+    });
+    expect(restored.allocationsFor('INFY'), {'growth': 2});
+    expect(restored.allocationsFor(''), isEmpty);
+  });
 }

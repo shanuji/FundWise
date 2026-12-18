@@ -109,4 +109,50 @@ void main() {
     await expectLater(PortfolioBackup.restore(bytes), throwsFormatException);
     expect(prefs.getString(PortfolioBackup.basketKey), original);
   });
+
+  test('rejects malformed nested basket rows before changing preferences', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final original = prefs.getString(PortfolioBackup.basketKey);
+    final bytes = Uint8List.fromList(utf8.encode(jsonEncode({
+      'format': 'basktiq-backup',
+      'schemaVersion': PortfolioBackup.schemaVersion,
+      'data': {
+        PortfolioBackup.basketKey: jsonEncode([
+          {
+            'id': 'b1',
+            'name': 'Broken basket',
+            'lines': [
+              {'symbol': 'INFY', 'name': 'Infosys', 'weight': double.nan, 'price': 1500}
+            ],
+          }
+        ]),
+        PortfolioBackup.holdingsKey: '[]',
+        PortfolioBackup.allocationKey: '{}',
+        PortfolioBackup.manualPricesKey: '{}',
+      }
+    })));
+
+    await expectLater(PortfolioBackup.restore(bytes), throwsFormatException);
+    expect(prefs.getString(PortfolioBackup.basketKey), original);
+  });
+
+  test('rejects fractional basket allocations during restore', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final original = prefs.getString(PortfolioBackup.basketKey);
+    final bytes = Uint8List.fromList(utf8.encode(jsonEncode({
+      'format': 'basktiq-backup',
+      'schemaVersion': PortfolioBackup.schemaVersion,
+      'data': {
+        PortfolioBackup.basketKey: '[]',
+        PortfolioBackup.holdingsKey: '[]',
+        PortfolioBackup.allocationKey: jsonEncode({
+          'INFY': {'b1': 1.5}
+        }),
+        PortfolioBackup.manualPricesKey: '{}',
+      }
+    })));
+
+    await expectLater(PortfolioBackup.restore(bytes), throwsFormatException);
+    expect(prefs.getString(PortfolioBackup.basketKey), original);
+  });
 }

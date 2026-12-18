@@ -24,6 +24,18 @@ class PortfolioAllocationBook {
   int unallocatedQuantity(String symbol, int holdingQuantity) =>
       holdingQuantity - allocatedQuantity(symbol);
 
+  /// Removes a deleted basket from every symbol without changing other
+  /// virtual allocations.
+  void removeBasket(String basketId) {
+    final id = basketId.trim();
+    if (id.isEmpty) return;
+    for (final symbol in _bySymbol.keys.toList()) {
+      final allocations = _bySymbol[symbol]!;
+      allocations.remove(id);
+      if (allocations.isEmpty) _bySymbol.remove(symbol);
+    }
+  }
+
   void setAllocations({
     required String symbol,
     required int holdingQuantity,

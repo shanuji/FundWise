@@ -57,11 +57,46 @@ class PortfolioBackup {
             ? <String, dynamic>{}
             : _decodeMap(data[manualPricesKey], 'manual market prices');
 
+    final basketIds = <String>{};
     for (final basket in baskets) {
       if (basket is! Map ||
           basket['id'] is! String ||
-          basket['name'] is! String) {
-        throw const FormatException('Backup contains an invalid saved basket.');
+          (basket['id'] as String).trim().isEmpty ||
+          basket['name'] is! String ||
+          (basket['name'] as String).trim().isEmpty ||
+          !basketIds.add((basket['id'] as String).trim())) {
+        throw const FormatException('Backup contains an invalid or duplicate saved basket.');
+      }
+      // Older saved baskets may omit lines. If present, validate their shape
+      // so a malformed row cannot make the whole basket list fail to load.
+      if (basket.containsKey('lines')) {
+        final lines = basket['lines'];
+        if (lines is! List || lines.isEmpty) {
+          throw const FormatException('Backup contains invalid saved basket lines.');
+        }
+        final symbols = <String>{};
+        for (final line in lines) {
+          if (line is! Map ||
+              line['symbol'] is! String ||
+              (line['symbol'] as String).trim().isEmpty ||
+              line['name'] is! String ||
+              (line['name'] as String).trim().isEmpty ||
+              line['weight'] is! num ||
+              line['price'] is! num) {
+            throw const FormatException('Backup contains an invalid saved basket line.');
+          }
+          final symbol = (line['symbol'] as String).trim().toUpperCase();
+          final weight = (line['weight'] as num).toDouble();
+          final price = (line['price'] as num).toDouble();
+          if (!symbols.add(symbol) ||
+              !weight.isFinite ||
+              weight <= 0 ||
+              weight > 100 ||
+              !price.isFinite ||
+              price < 0) {
+            throw const FormatException('Backup contains invalid saved basket values.');
+          }
+        }
       }
     }
     for (final holding in holdings) {
@@ -72,6 +107,9 @@ class PortfolioBackup {
           holding['costValue'] is! num ||
           holding['realisedPnl'] is! num) {
         throw const FormatException('Backup contains an invalid portfolio holding.');
+      }
+      if ((holding['symbol'] as String).trim().isEmpty) {
+        throw const FormatException('Backup contains a holding with no symbol.');
       }
       final quantity = (holding['quantity'] as num).toDouble();
       final averageCost = (holding['averageCost'] as num).toDouble();
@@ -88,10 +126,14 @@ class PortfolioBackup {
       }
     }
     for (final entry in allocations.entries) {
-      if (entry.value is! Map) {
+      if (entry.key.trim().isEmpty || entry.value is! Map) {
         throw const FormatException('Backup contains invalid basket allocations.');
       }
-      for (final value in (entry.value as Map).values) {
+      for (final allocation in (entry.value as Map).entries) {
+        if (allocation.key is! String || (allocation.key as String).trim().isEmpty) {
+          throw const FormatException('Backup contains an allocation with no basket ID.');
+        }
+        final value = allocation.value;
         if (value is! num ||
             !value.toDouble().isFinite ||
             value < 0 ||

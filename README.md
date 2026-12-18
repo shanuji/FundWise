@@ -10,11 +10,11 @@ BasktIQ is an Android-first equity basket builder and portfolio tracker.
 - Zerodha Console tradebook import from CSV or XLSX with on-device FIFO position reconstruction.
 - Separate broker holdings and virtual basket allocations, with over-allocation warnings after re-import.
 - Portfolio and virtual basket valuation using available market quotes.
-- Versioned JSON backup and restore for saved baskets, imported holdings and virtual allocations.
+- Versioned JSON backup and restore for saved baskets, imported holdings, virtual allocations and persisted manual price overrides.
 
 ## Market-price provider architecture
 
-Basket construction and portfolio valuation depend on the `MarketPriceProvider` contract rather than a specific quote vendor. The current Yahoo Finance NSE adapter is unofficial and may be delayed, unavailable or rate-limited. A manual override provider supports explicit user-entered prices, and a priority provider composes sources so manual overrides win while missing symbols fall through to the next provider. Screens accept an injected provider, allowing deterministic tests and future NSE Bhavcopy or broker-backed adapters without changing valuation logic.
+Basket construction and portfolio valuation depend on the `MarketPriceProvider` contract rather than a specific quote vendor. The current Yahoo Finance NSE adapter is unofficial and may be delayed, unavailable or rate-limited. A manual override provider supports explicit user-entered prices. Portfolio holdings lets users set or clear a per-stock manual price; overrides are persisted locally, take priority over Yahoo quotes in both portfolio and basket refreshes, and are included in version 2 backups. Version 1 backups remain restorable. Missing symbols fall through to the next provider. Screens accept an injected provider, allowing deterministic tests and future NSE Bhavcopy or broker-backed adapters without changing valuation logic.
 
 ## Market data and limitations
 - Yahoo Finance's public NSE chart endpoint is used for indicative quotes. It is unofficial, may be delayed, unavailable or rate-limited, and is not an exchange-licensed feed.

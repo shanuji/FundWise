@@ -843,11 +843,28 @@ class _EditableQuantityLine extends StatefulWidget {
 
 class _EditableQuantityLineState extends State<_EditableQuantityLine> {
   late final TextEditingController _controller;
+  late final FocusNode _focusNode;
 
   @override
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.line.quantity.toString());
+    _focusNode = FocusNode()..addListener(_handleFocusChange);
+  }
+
+  void _handleFocusChange() {
+    if (_focusNode.hasFocus) return;
+
+    // A blank or otherwise incomplete edit is not a quantity change. Restore
+    // the last accepted value when the user leaves the field so the UI never
+    // displays a value that the allocation model did not accept.
+    final acceptedText = widget.line.quantity.toString();
+    if (_controller.text != acceptedText) {
+      _controller.value = TextEditingValue(
+        text: acceptedText,
+        selection: TextSelection.collapsed(offset: acceptedText.length),
+      );
+    }
   }
 
   @override
@@ -864,6 +881,8 @@ class _EditableQuantityLineState extends State<_EditableQuantityLine> {
 
   @override
   void dispose() {
+    _focusNode.removeListener(_handleFocusChange);
+    _focusNode.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -892,6 +911,7 @@ class _EditableQuantityLineState extends State<_EditableQuantityLine> {
             width: 76,
             child: TextFormField(
               controller: _controller,
+              focusNode: _focusNode,
               keyboardType: TextInputType.number,
               textAlign: TextAlign.center,
               decoration: const InputDecoration(

@@ -6,6 +6,7 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'tradebook_importer.dart';
+import 'portfolio_allocation.dart';
 
 import 'basket_models.dart';
 import 'basket_optimizer.dart';
@@ -635,6 +636,24 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   Future<void> _deleteSaved(_SavedBasket basket) async {
     setState(() => _saved.removeWhere((item) => item.id == basket.id));
     await _persistSaved();
+
+    // A deleted basket must not continue consuming the user's broker shares
+    // through orphaned virtual allocations.
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('basktiq_portfolio_allocations_v1') ?? '{}';
+      final book = PortfolioAllocationBook.fromJson(jsonDecode(raw));
+      book.removeBasket(basket.id);
+      await prefs.setString(
+        'basktiq_portfolio_allocations_v1',
+        jsonEncode(book.toJson()),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _notice =
+            'Basket deleted, but its old portfolio allocations could not be cleaned up: $e');
+      }
+    }
   }
 
   @override

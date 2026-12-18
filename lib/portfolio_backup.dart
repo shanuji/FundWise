@@ -123,13 +123,19 @@ class PortfolioBackup {
         throw const FormatException('Backup contains invalid portfolio values.');
       }
     }
+    final allocationSymbols = <String>{};
     for (final entry in allocations.entries) {
-      if (entry.key.trim().isEmpty || entry.value is! Map) {
-        throw const FormatException('Backup contains invalid basket allocations.');
+      final symbol = entry.key.trim().toUpperCase();
+      if (symbol.isEmpty ||
+          !allocationSymbols.add(symbol) ||
+          entry.value is! Map) {
+        throw const FormatException('Backup contains invalid or duplicate symbol allocations.');
       }
       for (final allocation in (entry.value as Map).entries) {
-        if (allocation.key is! String || (allocation.key as String).trim().isEmpty) {
-          throw const FormatException('Backup contains an allocation with no basket ID.');
+        if (allocation.key is! String ||
+            (allocation.key as String).trim().isEmpty ||
+            !basketIds.contains((allocation.key as String).trim())) {
+          throw const FormatException('Backup contains an allocation for an unknown basket.');
         }
         final value = allocation.value;
         if (value is! num ||

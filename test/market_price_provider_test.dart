@@ -65,6 +65,22 @@ void main() {
       expect(await PersistedManualPriceProvider.loadOverrides(), isEmpty);
     });
 
+    test('ignores corrupt or invalid values in saved manual-price preferences', () async {
+      SharedPreferences.setMockInitialValues({
+        PersistedManualPriceProvider.preferenceKey:
+            '{"INFY":"broken","TCS":-10,"INVALID SYMBOL":20,"WIPRO":450}',
+      });
+      expect(
+        await PersistedManualPriceProvider.loadOverrides(),
+        {'WIPRO': 450.0},
+      );
+      await PersistedManualPriceProvider.saveOverride('INFY', 1500);
+      expect(
+        await PersistedManualPriceProvider.loadOverrides(),
+        {'WIPRO': 450.0, 'INFY': 1500.0},
+      );
+    });
+
     test('invalid fallback quote is ignored', () async {
       final provider = PriorityMarketPriceProvider([
         _FakeProvider({'INFY': _quote('INFY', double.nan, 'Bad feed')}),

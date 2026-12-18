@@ -121,9 +121,7 @@ class PersistedManualPriceProvider implements MarketPriceProvider {
 
   static Future<void> removeOverride(String symbol) async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(preferenceKey);
-    if (raw == null) return;
-    final prices = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    final prices = await loadOverrides();
     prices.remove(_normalise(symbol));
     await prefs.setString(preferenceKey, jsonEncode(prices));
   }
@@ -132,12 +130,20 @@ class PersistedManualPriceProvider implements MarketPriceProvider {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(preferenceKey);
     if (raw == null) return {};
-    final decoded = jsonDecode(raw);
-    if (decoded is! Map) return {};
-    return {
-      for (final entry in decoded.entries)
-        if (RegExp(r'^[A-Z0-9&_-]+
-    };
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return {};
+      return {
+        for (final entry in decoded.entries)
+          if (RegExp(r'^[A-Z0-9&_-]+$').hasMatch(_normalise(entry.key.toString())) &&
+              entry.value is num &&
+              (entry.value as num).toDouble().isFinite &&
+              (entry.value as num) > 0)
+            _normalise(entry.key.toString()): (entry.value as num).toDouble(),
+      };
+    } catch (_) {
+      return {};
+    }
   }
 
   @override

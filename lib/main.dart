@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'basket_builder_page.dart';
+import 'portfolio_holdings_page.dart';
 
 void main() => runApp(const BasktIQApp());
 
@@ -89,7 +90,11 @@ class _BasktIQShellState extends State<BasktIQShell> {
         ),
         child: SafeArea(
           bottom: true,
-          child: _tab == 0 ? _Dashboard(onCreate: () => setState(() => _tab = 1)) : const BasketBuilderPage(),
+          child: _tab == 0
+              ? _Dashboard(onCreate: () => setState(() => _tab = 1))
+              : _tab == 1
+                  ? const BasketBuilderPage()
+                  : const PortfolioHoldingsPage(),
         ),
       ),
       bottomNavigationBar: NavigationBar(
@@ -98,6 +103,7 @@ class _BasktIQShellState extends State<BasktIQShell> {
         destinations: const [
           NavigationDestination(icon: Icon(Icons.dashboard_rounded), label: 'Overview'),
           NavigationDestination(icon: Icon(Icons.add_chart_rounded), label: 'Build basket'),
+          NavigationDestination(icon: Icon(Icons.account_balance_wallet_rounded), label: 'Portfolio'),
         ],
       ),
     );
@@ -171,7 +177,7 @@ class _Dashboard extends StatelessWidget {
               child: const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Icon(Icons.info_outline_rounded, color: Color(0xFF287D9C)),
                 SizedBox(width: 10),
-                Expanded(child: Text('BasktIQ creates an allocation plan. Review prices and quantities before placing orders. Live market quotes will be added through a separately configured data provider.', style: TextStyle(color: Color(0xFF49657B), height: 1.4, fontSize: 12))),
+                Expanded(child: Text('BasktIQ creates an allocation plan. Review prices and quantities before placing orders. Indicative NSE quotes may be fetched from Yahoo Finance when available. This unofficial source can be delayed or rate-limited; verify prices before placing orders.', style: TextStyle(color: Color(0xFF49657B), height: 1.4, fontSize: 12))),
               ]),
             ),
           ]),

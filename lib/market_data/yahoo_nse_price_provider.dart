@@ -4,17 +4,19 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../basket_models.dart';
+import 'market_price_provider.dart';
 
 /// No-key NSE quote adapter using Yahoo Finance's publicly accessible chart
 /// endpoint. This is unofficial, may be delayed/rate-limited, and is not an
 /// exchange-licensed feed. Quotes are always timestamped and source-labelled.
-class YahooNsePriceProvider {
+class YahooNsePriceProvider implements MarketPriceProvider {
   final http.Client _client;
   final Duration timeout;
 
   YahooNsePriceProvider({http.Client? client, this.timeout = const Duration(seconds: 10)})
       : _client = client ?? http.Client();
 
+  @override
   Future<Map<String, BasketPrice>> fetchQuotes(List<String> symbols) async {
     final unique = symbols.map((s) => s.trim().toUpperCase())
         .where((s) => RegExp(r'^[A-Z0-9&_-]+$').hasMatch(s)).toSet().toList();
@@ -39,13 +41,19 @@ class YahooNsePriceProvider {
           'interval': '1m',
           'includePrePost': 'false',
         });
-        final candidate = await _client.get(uri, headers: const {
-          'Accept': 'application/json',
-          'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36',
-        }).timeout(timeout);
-        if (candidate.statusCode == 200) {
-          response = candidate;
-          break;
+        try {
+          final candidate = await _client.get(uri, headers: const {
+            'Accept': 'application/json',
+            'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36',
+          }).timeout(timeout);
+          if (candidate.statusCode == 200) {
+            response = candidate;
+            break;
+          }
+        } catch (_) {
+          // A transient failure on one Yahoo host should not prevent trying
+          // the alternate host for the same symbol.
+          continue;
         }
       }
       if (response == null) return null;
@@ -63,7 +71,6 @@ class YahooNsePriceProvider {
       final fetchedAt = rawTime is num
           ? DateTime.fromMillisecondsSinceEpoch(rawTime.toInt() * 1000, isUtc: true).toLocal()
           : DateTime.now();
-      final marketState = meta['marketState']?.toString() ?? '';
       return BasketPrice(
         symbol: symbol,
         price: price,
@@ -76,5 +83,6 @@ class YahooNsePriceProvider {
     }
   }
 
+  @override
   void close() => _client.close();
 }

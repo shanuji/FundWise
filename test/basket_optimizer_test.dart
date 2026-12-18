@@ -34,6 +34,24 @@ void main() {
     );
   });
 
+  test('uses share exchanges to improve a greedy allocation', () {
+    final result = optimizer.calculate(
+      budget: 393,
+      constituents: [
+        BasketConstituent(symbol: 'AAA', name: 'Alpha', targetWeight: 43.2835820896),
+        BasketConstituent(symbol: 'BBB', name: 'Beta', targetWeight: 47.7611940299),
+        BasketConstituent(symbol: 'CCC', name: 'Gamma', targetWeight: 8.9552238805),
+      ],
+      prices: {'AAA': 27, 'BBB': 97, 'CCC': 32},
+    );
+
+    expect(result.lines.map((line) => line.quantity).toList(), [4, 2, 0]);
+    expect(result.deployed, closeTo(302, 0.001));
+    expect(result.cashRemaining, closeTo(91, 0.001));
+    expect(result.deployed + result.cashRemaining, closeTo(393, 0.001));
+    expect(result.lines.every((line) => line.quantity >= 0), isTrue);
+  });
+
   test('rejects incomplete price maps', () {
     expect(
       () => optimizer.calculate(

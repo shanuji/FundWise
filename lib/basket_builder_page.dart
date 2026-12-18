@@ -6,10 +6,13 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'tradebook_importer.dart';
+import 'portfolio_allocation.dart';
 
 import 'basket_models.dart';
 import 'basket_optimizer.dart';
+import 'basket_quantity_editor.dart';
 import 'nse_symbol_lookup.dart';
+import 'market_data/market_price_provider.dart';
 import 'market_data/yahoo_nse_price_provider.dart';
 
 const _navy = Color(0xFF0B1B35);
@@ -67,7 +70,9 @@ class _SavedBasket {
 }
 
 class BasketBuilderPage extends StatefulWidget {
-  const BasketBuilderPage({super.key});
+  final MarketPriceProvider? priceProvider;
+
+  const BasketBuilderPage({super.key, this.priceProvider});
 
   @override
   State<BasketBuilderPage> createState() => _BasketBuilderPageState();
@@ -75,13 +80,16 @@ class BasketBuilderPage extends StatefulWidget {
 
 class _BasketBuilderPageState extends State<BasketBuilderPage> {
   final _optimizer = const BasketOptimizer();
-  final _priceProvider = YahooNsePriceProvider();
+  final _quantityEditor = const BasketQuantityEditor();
+  late final MarketPriceProvider _priceProvider;
   final _budgetController = TextEditingController(text: '100000');
   final _nameController = TextEditingController(text: 'My new basket');
   final _lines = <_DraftLine>[];
   final _saved = <_SavedBasket>[];
+  final _stalePriceSymbols = <String>{};
   List<ImportedPosition> _tradebookPositions = [];
   int _tradebookTradeCount = 0;
+  int _tradebookSkippedRows = 0;
   BasketAllocation? _allocation;
   bool _busy = false;
   String? _error;
@@ -90,6 +98,9 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   @override
   void initState() {
     super.initState();
+    _priceProvider = widget.priceProvider ?? PersistedManualPriceProvider(
+      fallback: YahooNsePriceProvider(),
+    );
     _loadSaved();
   }
 
@@ -252,6 +263,21 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
         price.dispose();
         return;
       }
+      final duplicate = _lines.asMap().entries.any((entry) =>
+          entry.key != index &&
+          entry.value.symbol.trim().toUpperCase() == resolvedSymbol);
+      if (duplicate) {
+        if (mounted) {
+          setState(() => _error = 'This stock is already in the basket. Edit the existing row instead of adding it twice.');
+        }
+        nameFocus.dispose();
+        symbol.dispose();
+        name.dispose();
+        weight.dispose();
+        price.dispose();
+        return;
+      }
+      final previousSymbol = old?.symbol.trim().toUpperCase();
       final line = _DraftLine(
         symbol: resolvedSymbol,
         name: name.text.trim(),
@@ -265,6 +291,8 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
           _lines[index] = line;
         }
         _allocation = null;
+        if (previousSymbol != null) _stalePriceSymbols.remove(previousSymbol);
+        _stalePriceSymbols.remove(resolvedSymbol);
         _error = null;
       });
     }
@@ -287,15 +315,21 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       if (!mounted) return;
       setState(() {
         var updated = 0;
+        _stalePriceSymbols
+          ..clear()
+          ..addAll(_lines
+              .where((line) => line.price > 0 && !quotes.containsKey(line.symbol.toUpperCase()))
+              .map((line) => line.symbol.toUpperCase()));
         for (final line in _lines) {
           final quote = quotes[line.symbol.toUpperCase()];
           if (quote != null) { line.price = quote.price; updated++; }
         }
         _busy = false;
         _allocation = null;
+        final sources = quotes.values.map((quote) => quote.source).toSet().join(', ');
         _notice = updated == 0
-            ? 'No quotes returned. The public no-key source may be unavailable or rate-limited. Prices were not changed.'
-            : 'Updated $updated of ${symbols.length} stocks from Yahoo Finance NSE quotes. Source is unofficial; quote timestamps reflect the provider market timestamp. Verify before trading.';
+            ? 'No quotes returned. The selected provider may be unavailable or rate-limited. Prices were not changed.'
+            : 'Updated $updated of ${symbols.length} stocks from $sources. ${_stalePriceSymbols.isNotEmpty ? '${_stalePriceSymbols.length} cached prices remain stale: ${_stalePriceSymbols.join(', ')}. ' : ''}Verify prices before trading.';
       });
     } catch (e) {
       if (mounted) setState(() { _busy = false; _error = 'Price refresh failed: $e'; });
@@ -407,6 +441,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
           _lines
             ..clear()
             ..addAll(extracted);
+          _stalePriceSymbols.clear();
           _allocation = null;
           final resolvedCount = extracted.where((line) => line.symbol.isNotEmpty).length;
           _notice = 'Read ${extracted.length} rows; matched ${resolvedCount} NSE tickers. Review company names and weights. Unmatched tickers need manual review.';
@@ -426,7 +461,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     try {
       final picked = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['xlsx'],
+        allowedExtensions: ['csv', 'xlsx'],
         withData: true,
       );
       if (picked == null) {
@@ -435,7 +470,38 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       }
       final bytes = picked.files.single.bytes;
       if (bytes == null) throw const FormatException('Could not read the selected Excel file.');
-      final imported = TradebookImport.parseXlsx(bytes);
+      final imported = picked.files.single.extension?.toLowerCase() == 'csv'
+          ? TradebookImport.parseCsv(bytes)
+          : TradebookImport.parseXlsx(bytes);
+      if (imported.skippedRowCount > 0) {
+        if (!mounted) return;
+        final proceed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Incomplete tradebook detected'),
+            content: Text(
+              '${imported.skippedRowCount} executed buy/sell rows have missing or invalid symbol, date, quantity or price. The basket draft may therefore omit trades and show an incomplete portfolio. Fix the file and retry, or explicitly continue with the valid rows only.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel import'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Import valid rows'),
+              ),
+            ],
+          ),
+        );
+        if (proceed != true) {
+          if (mounted) setState(() {
+            _busy = false;
+            _notice = 'Import cancelled. Existing basket draft was left unchanged.';
+          });
+          return;
+        }
+      }
       final open = imported.positions.where((position) => position.netQuantity > 0).toList();
       if (open.isEmpty) throw const FormatException('No open long holdings were found in this tradebook.');
       final weight = 100.0 / open.length;
@@ -448,12 +514,14 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       setState(() {
         _tradebookPositions = imported.positions;
         _tradebookTradeCount = imported.trades.length;
+        _tradebookSkippedRows = imported.skippedRowCount;
         _lines
           ..clear()
           ..addAll(lines);
+        _stalePriceSymbols.clear();
         _allocation = null;
         _busy = false;
-        _notice = 'Imported ${imported.trades.length} trades across ${imported.positions.length} symbols. Added ${open.length} open holdings to the editable basket. Initial weights are equal placeholders; edit them to your target allocation. Fetching latest available quotes…';
+        _notice = 'Imported ${imported.trades.length} valid trades across ${imported.positions.length} symbols. Added ${open.length} open holdings to the editable basket. Initial weights are equal placeholders; edit them to your target allocation.' + (imported.skippedRowCount > 0 ? ' WARNING: ${imported.skippedRowCount} executed rows were skipped; this draft may be incomplete.' : '') + ' Fetching latest available quotes…';
       });
       await _refreshPrices();
     } catch (e) {
@@ -507,6 +575,27 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     }
   }
 
+
+  bool _updatePlannedQuantity(String symbol, int quantity) {
+    final current = _allocation;
+    if (current == null) return false;
+    try {
+      final updated = _quantityEditor.apply(
+        original: current,
+        quantities: {symbol: quantity},
+      );
+      setState(() {
+        _allocation = updated;
+        _error = null;
+        _notice = 'Quantities and actual portfolio weights recalculated.';
+      });
+      return true;
+    } on ArgumentError catch (e) {
+      setState(() => _error = e.message?.toString() ?? 'Invalid quantity adjustment.');
+      return false;
+    }
+  }
+
   Future<void> _saveBasket() async {
     if (_lines.isEmpty || (_weightTotal - 100).abs() > 0.05) {
       setState(() => _error = 'Add constituents whose target weights total 100% before saving.');
@@ -551,6 +640,9 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
           weight: line.weight,
           price: line.price,
         )));
+      _stalePriceSymbols
+        ..clear()
+        ..addAll(basket.lines.where((line) => line.price > 0).map((line) => line.symbol.toUpperCase()));
       _allocation = null;
       _error = null;
       _notice = 'Loaded saved basket “${basket.name}”.';
@@ -560,6 +652,24 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   Future<void> _deleteSaved(_SavedBasket basket) async {
     setState(() => _saved.removeWhere((item) => item.id == basket.id));
     await _persistSaved();
+
+    // A deleted basket must not continue consuming the user's broker shares
+    // through orphaned virtual allocations.
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('basktiq_portfolio_allocations_v1') ?? '{}';
+      final book = PortfolioAllocationBook.fromJson(jsonDecode(raw));
+      book.removeBasket(basket.id);
+      await prefs.setString(
+        'basktiq_portfolio_allocations_v1',
+        jsonEncode(book.toJson()),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _notice =
+            'Basket deleted, but its old portfolio allocations could not be cleaned up: $e');
+      }
+    }
   }
 
   @override
@@ -636,7 +746,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
               PopupMenuButton<String>(
                 tooltip: 'Import portfolio',
                 onSelected: (value) { if (value == 'tradebook') _importTradebook(); },
-                itemBuilder: (_) => const [PopupMenuItem(value: 'tradebook', child: Text('Import Excel tradebook'))],
+                itemBuilder: (_) => const [PopupMenuItem(value: 'tradebook', child: Text('Import tradebook CSV / Excel'))],
                 icon: const Icon(Icons.file_upload_outlined, color: _blue),
               ),
               IconButton(onPressed: _busy ? null : () => _editLine(), icon: const Icon(Icons.add_circle, color: _blue), tooltip: 'Add stock'),
@@ -651,7 +761,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('Imported portfolio snapshot', style: TextStyle(fontWeight: FontWeight.w800, color: _navy)),
                 const SizedBox(height: 4),
-                Text('$_tradebookTradeCount executed trades • ${_tradebookPositions.length} symbols • FIFO realised P&L before charges', style: const TextStyle(fontSize: 12, color: Color(0xFF58738B))),
+                Text('$_tradebookTradeCount valid trades • ${_tradebookPositions.length} symbols • FIFO realised P&L before charges${_tradebookSkippedRows > 0 ? ' • $_tradebookSkippedRows rows skipped' : ''}', style: const TextStyle(fontSize: 12, color: Color(0xFF58738B))),
                 const SizedBox(height: 8),
                 ..._tradebookPositions.where((p) => p.netQuantity != 0).map((p) => ListTile(
                   dense: true,
@@ -697,14 +807,18 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                     final line = _lines[index];
                     return ListTile(
                       title: Text(line.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, color: _navy, fontSize: 14)),
-                      subtitle: Text(line.price > 0 ? '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  ₹${line.price.toStringAsFixed(2)}' : '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  Price needed', style: TextStyle(color: line.price > 0 && line.symbol.isNotEmpty ? const Color(0xFF58738B) : _red, fontSize: 12)),
-                      leading: CircleAvatar(radius: 23, backgroundColor: const Color(0xFFDDF1FB), child: Text('${line.weight.toStringAsFixed(line.weight % 1 == 0 ? 0 : 1)}%', style: const TextStyle(fontSize: 11, color: _blue, fontWeight: FontWeight.bold))),
+                      subtitle: Text(line.price > 0 ? '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  ₹${line.price.toStringAsFixed(2)}${_stalePriceSymbols.contains(line.symbol.toUpperCase()) ? '  •  STALE PRICE — refresh before use' : ''}' : '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  Price needed', style: TextStyle(color: line.price > 0 && line.symbol.isNotEmpty ? (_stalePriceSymbols.contains(line.symbol.toUpperCase()) ? _red : const Color(0xFF58738B)) : _red, fontSize: 12)),
+                      leading: CircleAvatar(radius: 23, backgroundColor: const Color(0xFFDDF1FB), child: Text('${line.weight.toStringAsFixed(2)}%', style: const TextStyle(fontSize: 11, color: _blue, fontWeight: FontWeight.bold))),
                       dense: true,
                       minVerticalPadding: 8,
                       trailing: PopupMenuButton<String>(
                         onSelected: (value) {
                           if (value == 'edit') _editLine(index);
-                          if (value == 'delete') setState(() { _lines.removeAt(index); _allocation = null; });
+                          if (value == 'delete') setState(() {
+                            final removed = _lines.removeAt(index);
+                            _stalePriceSymbols.remove(removed.symbol.toUpperCase());
+                            _allocation = null;
+                          });
                         },
                         itemBuilder: (_) => const [
                           PopupMenuItem(value: 'edit', child: Text('Edit')),
@@ -750,17 +864,21 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                     LinearProgressIndicator(value: allocation.deploymentPercent.clamp(0, 100) / 100, minHeight: 8, borderRadius: BorderRadius.circular(8)),
                     const SizedBox(height: 14),
                     const Divider(),
-                    ...allocation.lines.map((line) => ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(line.constituent.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: Text('${line.quantity} shares × ₹${line.price.toStringAsFixed(2)}  •  target ₹${line.targetValue.toStringAsFixed(0)}'),
-                      trailing: Text('₹${line.allocatedValue.toStringAsFixed(0)}', style: TextStyle(fontWeight: FontWeight.bold, color: line.quantity > 0 ? _green : _red)),
+                    ...allocation.lines.map((line) => _EditableQuantityLine(
+                      key: ValueKey(line.constituent.symbol.toUpperCase()),
+                      line: line,
+                      actualWeightPercent: _quantityEditor.actualWeightPercent(
+                        allocation, line.constituent.symbol,
+                      ),
+                      onQuantityChanged: (quantity) => _updatePlannedQuantity(
+                        line.constituent.symbol, quantity,
+                      ),
                     )),
                   ],
                 ),
               ),
             ),
-            const Text('Quantities use whole shares and the prices entered above. Review live prices and brokerage before placing orders.', style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
+            const Text('Edit any quantity below. Actual weights recalculate immediately from share quantity × price and are normalised to 100% of the deployed amount. The total investment budget is enforced.', style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
           ],
           if (_saved.isNotEmpty) ...[
             const SizedBox(height: 22),
@@ -786,4 +904,127 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     decoration: BoxDecoration(color: color.withOpacity(.08), borderRadius: BorderRadius.circular(12)),
     child: Text(text, style: TextStyle(color: color, fontSize: 12)),
   );
+}
+
+
+class _EditableQuantityLine extends StatefulWidget {
+  final BasketAllocationLine line;
+  final double actualWeightPercent;
+  final bool Function(int) onQuantityChanged;
+
+  const _EditableQuantityLine({
+    super.key,
+    required this.line,
+    required this.actualWeightPercent,
+    required this.onQuantityChanged,
+  });
+
+  @override
+  State<_EditableQuantityLine> createState() => _EditableQuantityLineState();
+}
+
+class _EditableQuantityLineState extends State<_EditableQuantityLine> {
+  late final TextEditingController _controller;
+  late final FocusNode _focusNode;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.line.quantity.toString());
+    _focusNode = FocusNode()..addListener(_handleFocusChange);
+  }
+
+  void _handleFocusChange() {
+    if (_focusNode.hasFocus) return;
+
+    // A blank or otherwise incomplete edit is not a quantity change. Restore
+    // the last accepted value when the user leaves the field so the UI never
+    // displays a value that the allocation model did not accept.
+    final acceptedText = widget.line.quantity.toString();
+    if (_controller.text != acceptedText) {
+      _controller.value = TextEditingValue(
+        text: acceptedText,
+        selection: TextSelection.collapsed(offset: acceptedText.length),
+      );
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _EditableQuantityLine oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.line.quantity != widget.line.quantity &&
+        _controller.text != widget.line.quantity.toString()) {
+      _controller.value = TextEditingValue(
+        text: widget.line.quantity.toString(),
+        selection: TextSelection.collapsed(offset: widget.line.quantity.toString().length),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _focusNode.removeListener(_handleFocusChange);
+    _focusNode.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final line = widget.line;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(line.constituent.name, style: const TextStyle(fontWeight: FontWeight.w700, color: _navy)),
+                const SizedBox(height: 3),
+                Text(
+                  '₹${line.price.toStringAsFixed(2)} × ${line.quantity} = ₹${line.allocatedValue.toStringAsFixed(2)}',
+                  style: const TextStyle(fontSize: 11, color: Color(0xFF58738B)),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            width: 76,
+            child: TextFormField(
+              controller: _controller,
+              focusNode: _focusNode,
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.center,
+              decoration: const InputDecoration(
+                labelText: 'Qty',
+                isDense: true,
+                contentPadding: EdgeInsets.symmetric(horizontal: 7, vertical: 9),
+                border: OutlineInputBorder(),
+              ),
+              onChanged: (value) {
+                final parsed = int.tryParse(value.trim());
+                if (parsed != null && parsed >= 0 &&
+                    !widget.onQuantityChanged(parsed)) {
+                  _controller.value = TextEditingValue(
+                    text: line.quantity.toString(),
+                    selection: TextSelection.collapsed(offset: line.quantity.toString().length),
+                  );
+                }
+              },
+            ),
+          ),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 66,
+            child: Text(
+              '${widget.actualWeightPercent.toStringAsFixed(2)}%',
+              textAlign: TextAlign.end,
+              style: const TextStyle(fontWeight: FontWeight.w800, color: _blue),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

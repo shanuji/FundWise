@@ -1,7 +1,7 @@
 name: Build and publish latest APK
 on:
   push:
-    branches: [equitybasket-rebuild, basktiq-v1, main]
+    branches: [equitybasket-rebuild, basktiq-v1, basktiq-csv-holdings, main]
   pull_request:
     branches: [basktiq-v1]
   workflow_dispatch:

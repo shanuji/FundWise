@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../basket_models.dart';
 
 /// Common contract for quote sources used by basket construction and holdings.
@@ -86,4 +90,97 @@ class PriorityMarketPriceProvider implements MarketPriceProvider {
       provider.close();
     }
   }
+}
+
+/// Manual overrides persisted locally and applied before the fallback feed.
+/// This keeps a user-entered correction stable across app restarts and quote
+/// refreshes, while still fetching every symbol without an override.
+class PersistedManualPriceProvider implements MarketPriceProvider {
+  static const preferenceKey = 'basktiq_manual_market_prices_v1';
+  final MarketPriceProvider fallback;
+  final DateTime Function() _clock;
+
+  PersistedManualPriceProvider({
+    required this.fallback,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
+
+  static String _normalise(String symbol) => symbol.trim().toUpperCase();
+
+  static Future<void> saveOverride(String symbol, double price) async {
+    final key = _normalise(symbol);
+    if (!RegExp(r'^[A-Z0-9&_-]+$').hasMatch(key) ||
+        !price.isFinite || price <= 0) {
+      throw ArgumentError('Enter a valid NSE symbol and a positive price.');
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final prices = Map<String, double>.from(
+      (prefs.getString(preferenceKey) == null
+          ? <String, double>{}
+          : (jsonDecode(prefs.getString(preferenceKey)!) as Map).map(
+              (key, value) => MapEntry(key.toString(), (value as num).toDouble()),
+            )),
+    );
+    prices[key] = price;
+    await prefs.setString(preferenceKey, jsonEncode(prices));
+  }
+
+  static Future<void> removeOverride(String symbol) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(preferenceKey);
+    if (raw == null) return;
+    final prices = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    prices.remove(_normalise(symbol));
+    await prefs.setString(preferenceKey, jsonEncode(prices));
+  }
+
+  static Future<Map<String, double>> loadOverrides() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(preferenceKey);
+    if (raw == null) return {};
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return {};
+    return {
+      for (final entry in decoded.entries)
+        if (entry.value is num &&
+            (entry.value as num).toDouble().isFinite &&
+            (entry.value as num) > 0)
+          _normalise(entry.key.toString()): (entry.value as num).toDouble(),
+    };
+  }
+
+  @override
+  Future<Map<String, BasketPrice>> fetchQuotes(List<String> symbols) async {
+    final overrides = await loadOverrides();
+    final now = _clock();
+    final output = <String, BasketPrice>{
+      for (final raw in symbols)
+        if (overrides.containsKey(_normalise(raw)))
+          _normalise(raw): BasketPrice(
+            symbol: _normalise(raw),
+            price: overrides[_normalise(raw)]!,
+            fetchedAt: now,
+            source: 'Manual override',
+            isDelayed: null,
+          ),
+    };
+    final missing = symbols
+        .map(_normalise)
+        .where((symbol) => !output.containsKey(symbol))
+        .toList();
+    if (missing.isNotEmpty) {
+      final quotes = await fallback.fetchQuotes(missing);
+      for (final entry in quotes.entries) {
+        final key = _normalise(entry.key);
+        final quote = entry.value;
+        if (missing.contains(key) && quote.price.isFinite && quote.price > 0) {
+          output[key] = quote;
+        }
+      }
+    }
+    return output;
+  }
+
+  @override
+  void close() => fallback.close();
 }

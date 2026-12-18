@@ -95,6 +95,7 @@ class PortfolioBackup {
         }
       }
     }
+    final holdingSymbols = <String>{};
     for (final holding in holdings) {
       if (holding is! Map ||
           holding['symbol'] is! String ||
@@ -104,8 +105,9 @@ class PortfolioBackup {
           holding['realisedPnl'] is! num) {
         throw const FormatException('Backup contains an invalid portfolio holding.');
       }
-      if ((holding['symbol'] as String).trim().isEmpty) {
-        throw const FormatException('Backup contains a holding with no symbol.');
+      final holdingSymbol = (holding['symbol'] as String).trim().toUpperCase();
+      if (holdingSymbol.isEmpty || !holdingSymbols.add(holdingSymbol)) {
+        throw const FormatException('Backup contains a missing or duplicate holding symbol.');
       }
       final quantity = (holding['quantity'] as num).toDouble();
       final averageCost = (holding['averageCost'] as num).toDouble();
@@ -140,10 +142,51 @@ class PortfolioBackup {
         }
       }
     }
+    final manualPriceSymbols = <String>{};
     for (final entry in manualPrices.entries) {
       final symbol = entry.key.trim().toUpperCase();
       final value = entry.value;
-      if (!RegExp(r'^[A-Z0-9&_-]+$').hasMatch(symbol) ||
+      if (!RegExp(r'^[A-Z0-9&_-]+
+          !value.toDouble().isFinite ||
+          value <= 0) {
+        throw const FormatException(
+          'Backup contains an invalid manual market price.',
+        );
+      }
+    }
+
+    // No preference is touched until every section has passed validation.
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(basketKey, jsonEncode(baskets));
+    await prefs.setString(holdingsKey, jsonEncode(holdings));
+    await prefs.setString(allocationKey, jsonEncode(allocations));
+    await prefs.setString(manualPricesKey, jsonEncode(manualPrices));
+  }
+
+  static List<dynamic> _decodeList(Object? raw, String label) {
+    if (raw is! String) {
+      throw FormatException('Backup is missing $label.');
+    }
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) {
+      throw FormatException('Backup $label must be a list.');
+    }
+    return decoded;
+  }
+
+  static Map<String, dynamic> _decodeMap(Object? raw, String label) {
+    if (raw is! String) {
+      throw FormatException('Backup is missing $label.');
+    }
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) {
+      throw FormatException('Backup $label must be an object.');
+    }
+    return Map<String, dynamic>.from(decoded);
+  }
+}
+).hasMatch(symbol) ||
+          !manualPriceSymbols.add(symbol) ||
           value is! num ||
           !value.toDouble().isFinite ||
           value <= 0) {

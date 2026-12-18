@@ -1,9 +1,49 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:basktiq/market_data/yahoo_nse_price_provider.dart';
 import 'package:basktiq/basket_models.dart';
 import 'package:basktiq/market_data/market_price_provider.dart';
 
 void main() {
+  group('YahooNsePriceProvider', () {
+    test('tries alternate Yahoo host when the first host throws', () async {
+      final requestedHosts = <String>[];
+      final client = MockClient((request) async {
+        requestedHosts.add(request.url.host);
+        if (request.url.host == 'query1.finance.yahoo.com') {
+          throw http.ClientException('temporary connection failure');
+        }
+        return http.Response(
+          '{"chart":{"result":[{"meta":{"regularMarketPrice":123.45,"regularMarketTime":1797552000}}],"error":null}}',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final provider = YahooNsePriceProvider(client: client);
+
+      final quotes = await provider.fetchQuotes(['INFY']);
+
+      expect(requestedHosts, [
+        'query1.finance.yahoo.com',
+        'query2.finance.yahoo.com',
+      ]);
+      expect(quotes['INFY']!.price, 123.45);
+      expect(quotes['INFY']!.source, 'Yahoo Finance · NSE (unofficial)');
+      provider.close();
+    });
+
+    test('returns no quote when both Yahoo hosts fail', () async {
+      final client = MockClient((request) async =>
+          http.Response('unavailable', 503));
+      final provider = YahooNsePriceProvider(client: client);
+
+      expect(await provider.fetchQuotes(['INFY']), isEmpty);
+      provider.close();
+    });
+  });
+
   group('ManualMarketPriceProvider', () {
     test('normalises symbols and ignores invalid overrides', () async {
       final fixed = DateTime.utc(2026, 12, 17);

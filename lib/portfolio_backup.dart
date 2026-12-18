@@ -67,35 +67,31 @@ class PortfolioBackup {
           !basketIds.add((basket['id'] as String).trim())) {
         throw const FormatException('Backup contains an invalid or duplicate saved basket.');
       }
-      // Older saved baskets may omit lines. If present, validate their shape
-      // so a malformed row cannot make the whole basket list fail to load.
-      if (basket.containsKey('lines')) {
-        final lines = basket['lines'];
-        if (lines is! List || lines.isEmpty) {
-          throw const FormatException('Backup contains invalid saved basket lines.');
+      final lines = basket['lines'];
+      if (lines is! List || lines.isEmpty) {
+        throw const FormatException('Backup contains invalid saved basket lines.');
+      }
+      final symbols = <String>{};
+      for (final line in lines) {
+        if (line is! Map ||
+            line['symbol'] is! String ||
+            (line['symbol'] as String).trim().isEmpty ||
+            line['name'] is! String ||
+            (line['name'] as String).trim().isEmpty ||
+            line['weight'] is! num ||
+            line['price'] is! num) {
+          throw const FormatException('Backup contains an invalid saved basket line.');
         }
-        final symbols = <String>{};
-        for (final line in lines) {
-          if (line is! Map ||
-              line['symbol'] is! String ||
-              (line['symbol'] as String).trim().isEmpty ||
-              line['name'] is! String ||
-              (line['name'] as String).trim().isEmpty ||
-              line['weight'] is! num ||
-              line['price'] is! num) {
-            throw const FormatException('Backup contains an invalid saved basket line.');
-          }
-          final symbol = (line['symbol'] as String).trim().toUpperCase();
-          final weight = (line['weight'] as num).toDouble();
-          final price = (line['price'] as num).toDouble();
-          if (!symbols.add(symbol) ||
-              !weight.isFinite ||
-              weight <= 0 ||
-              weight > 100 ||
-              !price.isFinite ||
-              price < 0) {
-            throw const FormatException('Backup contains invalid saved basket values.');
-          }
+        final symbol = (line['symbol'] as String).trim().toUpperCase();
+        final weight = (line['weight'] as num).toDouble();
+        final price = (line['price'] as num).toDouble();
+        if (!symbols.add(symbol) ||
+            !weight.isFinite ||
+            weight <= 0 ||
+            weight > 100 ||
+            !price.isFinite ||
+            price < 0) {
+          throw const FormatException('Backup contains invalid saved basket values.');
         }
       }
     }

@@ -95,7 +95,9 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
   @override
   void initState() {
     super.initState();
-    _priceProvider = widget.priceProvider ?? YahooNsePriceProvider();
+    _priceProvider = widget.priceProvider ?? PersistedManualPriceProvider(
+      fallback: YahooNsePriceProvider(),
+    );
     _load();
   }
 
@@ -308,6 +310,88 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
     } catch (e) {
       if (mounted) setState(() { _busy = false; _error = 'Price refresh failed: $e'; });
     }
+  }
+
+  Future<void> _editManualPrice(_Holding holding) async {
+    final controller = TextEditingController(
+      text: _quotes[holding.symbol.toUpperCase()]?.price.toStringAsFixed(2) ?? '',
+    );
+    final formKey = GlobalKey<FormState>();
+    final action = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Manual price · ${holding.symbol}'),
+        content: Form(
+          key: formKey,
+          child: TextFormField(
+            controller: controller,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(
+              labelText: 'Price per share',
+              prefixText: '₹ ',
+              helperText: 'This override is saved on this device and takes priority over online quotes.',
+            ),
+            validator: (value) {
+              final price = double.tryParse((value ?? '').trim());
+              return price == null || !price.isFinite || price <= 0
+                  ? 'Enter a positive valid price'
+                  : null;
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, 'cancel'),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, 'clear'),
+            child: const Text('Clear override'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (formKey.currentState?.validate() ?? false) {
+                Navigator.pop(dialogContext, 'save');
+              }
+            },
+            child: const Text('Save price'),
+          ),
+        ],
+      ),
+    );
+    if (action == 'save') {
+      try {
+        final price = double.parse(controller.text.trim());
+        await PersistedManualPriceProvider.saveOverride(holding.symbol, price);
+        if (mounted) {
+          setState(() {
+            _quotes[holding.symbol.toUpperCase()] = BasketPrice(
+              symbol: holding.symbol.toUpperCase(),
+              price: price,
+              fetchedAt: DateTime.now(),
+              source: 'Manual override',
+              isDelayed: null,
+            );
+            _quotesUpdatedAt = DateTime.now();
+            _notice = 'Manual price saved for ${holding.symbol}. It will take priority on future refreshes.';
+            _error = null;
+          });
+        }
+      } catch (e) {
+        if (mounted) setState(() => _error = 'Could not save manual price: $e');
+      }
+    } else if (action == 'clear') {
+      await PersistedManualPriceProvider.removeOverride(holding.symbol);
+      if (mounted) {
+        setState(() {
+          _quotes.remove(holding.symbol.toUpperCase());
+          _quotesUpdatedAt = null;
+          _notice = 'Manual price cleared for ${holding.symbol}. Refresh prices to use the online provider.';
+        });
+      }
+    }
+    controller.dispose();
   }
 
   Future<void> _editAllocation(_Holding holding) async {
@@ -604,6 +688,7 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
           const SizedBox(height: 10),
           Row(children: [
             Expanded(child: Text('Unallocated: ' + unallocated.toString() + ' / ' + qty.toString(), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: unallocated < 0 ? _red : _green))),
+            OutlinedButton.icon(onPressed: () => _editManualPrice(holding), icon: const Icon(Icons.edit_note_rounded, size: 16), label: const Text('Price')),
             OutlinedButton.icon(onPressed: () => _editAllocation(holding), icon: const Icon(Icons.account_tree_outlined, size: 16), label: const Text('Allocate')),
           ]),
           if (allocations.isNotEmpty) ...[

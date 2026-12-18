@@ -57,4 +57,24 @@ void main() {
     expect(book.allocatedQuantity('INFY'), 3);
     expect(book.unallocatedQuantity('TCS', 2), 2);
   });
+  test('rejects blank and whitespace-colliding basket IDs', () {
+    final book = PortfolioAllocationBook();
+    expect(
+      () => book.setAllocations(
+        symbol: 'INFY',
+        holdingQuantity: 10,
+        basketQuantities: {'': 1},
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      () => book.setAllocations(
+        symbol: 'INFY',
+        holdingQuantity: 10,
+        basketQuantities: {'growth': 1, ' growth ': 2},
+      ),
+      throwsArgumentError,
+    );
+  });
+
 }

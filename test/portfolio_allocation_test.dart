@@ -43,4 +43,18 @@ void main() {
     expect(restored.allocationsFor('INFY'), {'growth': 2});
     expect(restored.allocationsFor(''), isEmpty);
   });
+
+  test('removes a deleted basket while preserving other assignments', () {
+    final book = PortfolioAllocationBook(
+      allocations: {
+        'INFY': {'growth': 4, 'income': 3},
+        'TCS': {'growth': 2},
+      },
+    );
+    book.removeBasket('growth');
+    expect(book.allocationsFor('INFY'), {'income': 3});
+    expect(book.allocationsFor('TCS'), isEmpty);
+    expect(book.allocatedQuantity('INFY'), 3);
+    expect(book.unallocatedQuantity('TCS', 2), 2);
+  });
 }

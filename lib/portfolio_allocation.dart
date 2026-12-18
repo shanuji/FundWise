@@ -45,9 +45,10 @@ class PortfolioAllocationBook {
       throw ArgumentError.value(holdingQuantity, 'holdingQuantity');
     }
     final clean = <String, int>{};
+    final seenBasketIds = <String>{};
     for (final entry in basketQuantities.entries) {
       final basketId = entry.key.trim();
-      if (basketId.isEmpty || clean.containsKey(basketId)) {
+      if (basketId.isEmpty || !seenBasketIds.add(basketId)) {
         throw ArgumentError('Basket IDs must be non-empty and unique.');
       }
       if (entry.value < 0) {

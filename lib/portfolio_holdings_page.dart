@@ -315,8 +315,12 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
   }
 
   Future<void> _editManualPrice(_Holding holding) async {
+    final savedOverrides = await PersistedManualPriceProvider.loadOverrides();
+    if (!mounted) return;
+    final currentPrice = _quotes[holding.symbol.toUpperCase()]?.price ??
+        savedOverrides[holding.symbol.toUpperCase()];
     final controller = TextEditingController(
-      text: _quotes[holding.symbol.toUpperCase()]?.price.toStringAsFixed(2) ?? '',
+      text: currentPrice?.toStringAsFixed(2) ?? '',
     );
     final formKey = GlobalKey<FormState>();
     final action = await showDialog<String>(

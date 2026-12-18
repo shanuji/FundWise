@@ -175,4 +175,43 @@ void main() {
     await expectLater(PortfolioBackup.restore(bytes), throwsFormatException);
     expect(prefs.getString(PortfolioBackup.basketKey), original);
   });
+  test('rejects duplicate holding symbols ignoring case before writing', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final original = prefs.getString(PortfolioBackup.holdingsKey);
+    final bytes = Uint8List.fromList(utf8.encode(jsonEncode({
+      'format': 'basktiq-backup',
+      'schemaVersion': PortfolioBackup.schemaVersion,
+      'data': {
+        PortfolioBackup.basketKey: '[]',
+        PortfolioBackup.holdingsKey: jsonEncode([
+          {'symbol': 'INFY', 'quantity': 1, 'averageCost': 10, 'costValue': 10, 'realisedPnl': 0},
+          {'symbol': 'infy', 'quantity': 2, 'averageCost': 11, 'costValue': 22, 'realisedPnl': 0},
+        ]),
+        PortfolioBackup.allocationKey: '{}',
+        PortfolioBackup.manualPricesKey: '{}',
+      }
+    })));
+
+    await expectLater(PortfolioBackup.restore(bytes), throwsFormatException);
+    expect(prefs.getString(PortfolioBackup.holdingsKey), original);
+  });
+
+  test('rejects manual price symbols duplicated after normalization', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final original = prefs.getString(PortfolioBackup.manualPricesKey);
+    final bytes = Uint8List.fromList(utf8.encode(jsonEncode({
+      'format': 'basktiq-backup',
+      'schemaVersion': PortfolioBackup.schemaVersion,
+      'data': {
+        PortfolioBackup.basketKey: '[]',
+        PortfolioBackup.holdingsKey: '[]',
+        PortfolioBackup.allocationKey: '{}',
+        PortfolioBackup.manualPricesKey: jsonEncode({'INFY': 1500, 'infy': 1510}),
+      }
+    })));
+
+    await expectLater(PortfolioBackup.restore(bytes), throwsFormatException);
+    expect(prefs.getString(PortfolioBackup.manualPricesKey), original);
+  });
+
 }

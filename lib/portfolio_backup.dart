@@ -146,7 +146,9 @@ class PortfolioBackup {
     for (final entry in manualPrices.entries) {
       final symbol = entry.key.trim().toUpperCase();
       final value = entry.value;
-      if (!RegExp(r'^[A-Z0-9&_-]+
+      if (!RegExp(r'^[A-Z0-9&_-]+$').hasMatch(symbol) ||
+          !manualPriceSymbols.add(symbol) ||
+          value is! num ||
           !value.toDouble().isFinite ||
           value <= 0) {
         throw const FormatException(

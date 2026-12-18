@@ -87,6 +87,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   final _saved = <_SavedBasket>[];
   List<ImportedPosition> _tradebookPositions = [];
   int _tradebookTradeCount = 0;
+  int _tradebookSkippedRows = 0;
   BasketAllocation? _allocation;
   bool _busy = false;
   String? _error;
@@ -447,6 +448,35 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       final imported = picked.files.single.extension?.toLowerCase() == 'csv'
           ? TradebookImport.parseCsv(bytes)
           : TradebookImport.parseXlsx(bytes);
+      if (imported.skippedRowCount > 0) {
+        if (!mounted) return;
+        final proceed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Incomplete tradebook detected'),
+            content: Text(
+              '${imported.skippedRowCount} executed buy/sell rows have missing or invalid symbol, date, quantity or price. The basket draft may therefore omit trades and show an incomplete portfolio. Fix the file and retry, or explicitly continue with the valid rows only.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel import'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Import valid rows'),
+              ),
+            ],
+          ),
+        );
+        if (proceed != true) {
+          if (mounted) setState(() {
+            _busy = false;
+            _notice = 'Import cancelled. Existing basket draft was left unchanged.';
+          });
+          return;
+        }
+      }
       final open = imported.positions.where((position) => position.netQuantity > 0).toList();
       if (open.isEmpty) throw const FormatException('No open long holdings were found in this tradebook.');
       final weight = 100.0 / open.length;
@@ -459,12 +489,13 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       setState(() {
         _tradebookPositions = imported.positions;
         _tradebookTradeCount = imported.trades.length;
+        _tradebookSkippedRows = imported.skippedRowCount;
         _lines
           ..clear()
           ..addAll(lines);
         _allocation = null;
         _busy = false;
-        _notice = 'Imported ${imported.trades.length} trades across ${imported.positions.length} symbols. Added ${open.length} open holdings to the editable basket. Initial weights are equal placeholders; edit them to your target allocation. Fetching latest available quotes…';
+        _notice = 'Imported ${imported.trades.length} valid trades across ${imported.positions.length} symbols. Added ${open.length} open holdings to the editable basket. Initial weights are equal placeholders; edit them to your target allocation.' + (imported.skippedRowCount > 0 ? ' WARNING: ${imported.skippedRowCount} executed rows were skipped; this draft may be incomplete.' : '') + ' Fetching latest available quotes…';
       });
       await _refreshPrices();
     } catch (e) {
@@ -683,7 +714,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('Imported portfolio snapshot', style: TextStyle(fontWeight: FontWeight.w800, color: _navy)),
                 const SizedBox(height: 4),
-                Text('$_tradebookTradeCount executed trades • ${_tradebookPositions.length} symbols • FIFO realised P&L before charges', style: const TextStyle(fontSize: 12, color: Color(0xFF58738B))),
+                Text('$_tradebookTradeCount valid trades • ${_tradebookPositions.length} symbols • FIFO realised P&L before charges${_tradebookSkippedRows > 0 ? ' • $_tradebookSkippedRows rows skipped' : ''}', style: const TextStyle(fontSize: 12, color: Color(0xFF58738B))),
                 const SizedBox(height: 8),
                 ..._tradebookPositions.where((p) => p.netQuantity != 0).map((p) => ListTile(
                   dense: true,

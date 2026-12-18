@@ -66,11 +66,20 @@ class PortfolioAllocationBook {
       final allocations = <String, int>{};
       for (final allocation in (entry.value as Map).entries) {
         final value = allocation.value;
-        if (value is num && value.toInt() > 0) {
-          allocations[allocation.key.toString()] = value.toInt();
+        if (allocation.key is String &&
+            (allocation.key as String).trim().isNotEmpty &&
+            value is num &&
+            value.toDouble().isFinite &&
+            value > 0 &&
+            value % 1 == 0) {
+          allocations[(allocation.key as String).trim()] = value.toInt();
         }
       }
-      if (allocations.isNotEmpty) parsed[entry.key.toString()] = allocations;
+      if (entry.key is String &&
+          (entry.key as String).trim().isNotEmpty &&
+          allocations.isNotEmpty) {
+        parsed[(entry.key as String).trim()] = allocations;
+      }
     }
     return PortfolioAllocationBook(allocations: parsed);
   }

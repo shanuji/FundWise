@@ -75,6 +75,7 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
   final _holdings = <_Holding>[];
   late final MarketPriceProvider _priceProvider;
   final _quotes = <String, BasketPrice>{};
+  final _staleQuoteSymbols = <String>{};
   DateTime? _quotesUpdatedAt;
   final _baskets = <_Basket>[];
   PortfolioAllocationBook _book = PortfolioAllocationBook();
@@ -185,7 +186,7 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('Restore BasktIQ backup?'),
-          content: const Text('This replaces the saved baskets, portfolio holdings and basket allocations on this device. This cannot be undone unless you first create a backup of the current data.'),
+          content: const Text('This replaces the saved baskets, portfolio holdings, basket allocations and manual price overrides on this device. This cannot be undone unless you first create a backup of the current data.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
             FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Replace data')),
@@ -198,6 +199,7 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
       }
       await PortfolioBackup.restore(bytes);
       _quotes.clear();
+      _staleQuoteSymbols.clear();
       _quotesUpdatedAt = null;
       await _load();
       if (mounted) setState(() { _busy = false; _notice = 'Backup restored. Saved baskets, holdings, allocations and manual prices have been reloaded.'; });
@@ -265,6 +267,7 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
         // stale quantities and valuations on screen.
         _holdings..clear()..addAll(holdings);
         _quotes.clear();
+        _staleQuoteSymbols.clear();
         _quotesUpdatedAt = null;
         _tradeCount = imported.trades.length;
         _fromDate = imported.fromDate;
@@ -281,7 +284,7 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
                 ? ' ${closedPositions} symbols have no remaining position.'
                 : '') +
             (imported.skippedRowCount > 0
-                ? ' WARNING: ${imported.skippedRowCount} buy/sell rows were skipped because date, quantity or price was invalid. Check the source file.'
+                ? ' WARNING: ${imported.skippedRowCount} buy/sell rows were skipped because symbol, date, quantity or price was missing or invalid. Check the source file.'
                 : '');
       });
       await _persist();
@@ -300,14 +303,19 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
       final quotes = await _priceProvider.fetchQuotes(_holdings.map((h) => h.symbol).toList());
       if (!mounted) return;
       setState(() {
+        // Keep the last known price visible when a provider temporarily fails,
+        // but mark it stale so it cannot be mistaken for a fresh quote.
+        _staleQuoteSymbols
+          ..clear()
+          ..addAll(_quotes.keys.where((symbol) => !quotes.containsKey(symbol)));
         _quotes.addAll(quotes);
-        _quotesUpdatedAt = DateTime.now();
+        _quotesUpdatedAt = _latestQuoteTimestamp;
         _busy = false;
-        final missing = _holdings.length - _holdings.where((h) => _quotes.containsKey(h.symbol.toUpperCase())).length;
+        final missing = _holdings.length - quotes.length;
         final sources = quotes.values.map((quote) => quote.source).toSet().join(', ');
         _notice = quotes.isEmpty
-            ? 'No quotes returned. Existing prices were not changed; check provider availability.'
-            : 'Updated ${quotes.length} quotes from $sources. ${missing > 0 ? '$missing holdings still have no quote.' : 'All holdings have quotes.'} Verify prices before trading.';
+            ? 'No new quotes returned. Previous prices remain visible but are marked stale; check provider availability.'
+            : 'Updated ${quotes.length} of ${_holdings.length} holdings from $sources. ${missing > 0 ? '$missing holdings did not return a new quote; any previous price is marked stale.' : 'All holdings returned a quote.'} Verify prices before trading.';
       });
     } catch (e) {
       if (mounted) setState(() { _busy = false; _error = 'Price refresh failed: $e'; });
@@ -379,7 +387,8 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
               source: 'Manual override',
               isDelayed: null,
             );
-            _quotesUpdatedAt = DateTime.now();
+            _staleQuoteSymbols.remove(holding.symbol.toUpperCase());
+            _quotesUpdatedAt = _latestQuoteTimestamp;
             _notice = 'Manual price saved for ${holding.symbol}. It will take priority on future refreshes.';
             _error = null;
           });
@@ -392,7 +401,8 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
       if (mounted) {
         setState(() {
           _quotes.remove(holding.symbol.toUpperCase());
-          _quotesUpdatedAt = null;
+          _staleQuoteSymbols.remove(holding.symbol.toUpperCase());
+          _quotesUpdatedAt = _latestQuoteTimestamp;
           _notice = 'Manual price cleared for ${holding.symbol}. Refresh prices to use the online provider.';
         });
       }
@@ -579,7 +589,7 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
                 Text(_baskets.length.toString() + ' saved baskets available for allocation', style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
                 const SizedBox(height: 5),
                 Text(valuation.unpricedCount == _holdings.length ? 'Market prices not loaded' : '${valuation.pricedCount} of ${_holdings.length} holdings priced • P&L on priced holdings only', style: const TextStyle(fontSize: 11, color: Color(0xFF58738B))),
-                if (_quotesUpdatedAt != null) Text('Last refreshed ${DateFormat('dd MMM, hh:mm a').format(_quotesUpdatedAt!)} • ${_quotes.values.map((quote) => quote.source).toSet().join(', ')}', style: const TextStyle(fontSize: 10, color: Color(0xFF7891A3))),
+                if (_quotesUpdatedAt != null) Text('Latest quote ${DateFormat('dd MMM, hh:mm a').format(_quotesUpdatedAt!)} • ${_quotes.values.map((quote) => quote.source).toSet().join(', ')}', style: const TextStyle(fontSize: 10, color: Color(0xFF7891A3))),
               ]),
             )),
             if (_baskets.isNotEmpty) ...[
@@ -645,6 +655,13 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
     );
   }
 
+  DateTime? get _latestQuoteTimestamp {
+    if (_quotes.isEmpty) return null;
+    return _quotes.values
+        .map((quote) => quote.fetchedAt)
+        .reduce((a, b) => a.isAfter(b) ? a : b);
+  }
+
   List<Widget> _holdingValuationWidgets(_Holding holding) {
     final quote = _quotes[holding.symbol.toUpperCase()];
     if (quote == null) {
@@ -662,7 +679,18 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
         Text('Unrealised P&L ' + _money.format(value.unrealisedPnl), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: pnlColor)),
       ]),
       const SizedBox(height: 3),
-      Text('Quote: ${DateFormat('dd MMM yyyy, hh:mm a').format(quote.fetchedAt)} • ${quote.source}', style: const TextStyle(fontSize: 9, color: Color(0xFF7891A3))),
+      Text(
+        'Quote: ${DateFormat('dd MMM yyyy, hh:mm a').format(quote.fetchedAt)} • ${quote.source}',
+        style: const TextStyle(fontSize: 9, color: Color(0xFF7891A3)),
+      ),
+      if (_staleQuoteSymbols.contains(holding.symbol.toUpperCase()))
+        const Padding(
+          padding: EdgeInsets.only(top: 3),
+          child: Text(
+            'STALE PRICE • latest refresh did not return a newer quote',
+            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: _red),
+          ),
+        ),
       const SizedBox(height: 7),
     ];
   }

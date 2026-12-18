@@ -50,7 +50,7 @@ void main() {
       'createdAt': DateTime.now().toUtc().toIso8601String(),
       'data': {
         PortfolioBackup.basketKey: jsonEncode([
-          {'id': 'b2', 'name': 'Satellite'}
+          {'id': 'b2', 'name': 'Satellite', 'lines': [{'symbol': 'TCS', 'name': 'TCS', 'weight': 100.0, 'price': 3400.0}]}
         ]),
         PortfolioBackup.holdingsKey: '[]',
         PortfolioBackup.allocationKey: '{}',
@@ -105,6 +105,26 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final original = prefs.getString(PortfolioBackup.basketKey);
     final bytes = Uint8List.fromList(utf8.encode('{"format":"not-basktiq"}'));
+
+    await expectLater(PortfolioBackup.restore(bytes), throwsFormatException);
+    expect(prefs.getString(PortfolioBackup.basketKey), original);
+  });
+
+  test('rejects saved baskets without constituent lines', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final original = prefs.getString(PortfolioBackup.basketKey);
+    final bytes = Uint8List.fromList(utf8.encode(jsonEncode({
+      'format': 'basktiq-backup',
+      'schemaVersion': PortfolioBackup.schemaVersion,
+      'data': {
+        PortfolioBackup.basketKey: jsonEncode([
+          {'id': 'b1', 'name': 'Incomplete basket'}
+        ]),
+        PortfolioBackup.holdingsKey: '[]',
+        PortfolioBackup.allocationKey: '{}',
+        PortfolioBackup.manualPricesKey: '{}',
+      }
+    })));
 
     await expectLater(PortfolioBackup.restore(bytes), throwsFormatException);
     expect(prefs.getString(PortfolioBackup.basketKey), original);

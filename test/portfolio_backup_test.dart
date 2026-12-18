@@ -26,6 +26,7 @@ void main() {
       PortfolioBackup.allocationKey: jsonEncode({
         'INFY': {'b1': 6}
       }),
+      PortfolioBackup.manualPricesKey: jsonEncode({'INFY': 1550.0}),
     });
   });
 
@@ -38,6 +39,7 @@ void main() {
     expect(jsonDecode(data[PortfolioBackup.basketKey] as String), hasLength(1));
     expect(jsonDecode(data[PortfolioBackup.holdingsKey] as String), hasLength(1));
     expect(jsonDecode(data[PortfolioBackup.allocationKey] as String)['INFY']['b1'], 6);
+    expect(jsonDecode(data[PortfolioBackup.manualPricesKey] as String)['INFY'], 1550.0);
   });
 
   test('restore replaces all three data groups', () async {
@@ -52,6 +54,7 @@ void main() {
         ]),
         PortfolioBackup.holdingsKey: '[]',
         PortfolioBackup.allocationKey: '{}',
+        PortfolioBackup.manualPricesKey: jsonEncode({'TCS': 3400.0}),
       }
     })));
 
@@ -60,6 +63,42 @@ void main() {
     expect(jsonDecode(prefs.getString(PortfolioBackup.basketKey)!).single['id'], 'b2');
     expect(jsonDecode(prefs.getString(PortfolioBackup.holdingsKey)!), isEmpty);
     expect(jsonDecode(prefs.getString(PortfolioBackup.allocationKey)!), isEmpty);
+    expect(jsonDecode(prefs.getString(PortfolioBackup.manualPricesKey)!)['TCS'], 3400.0);
+  });
+
+  test('restores legacy version 1 backups without manual price overrides', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final bytes = Uint8List.fromList(utf8.encode(jsonEncode({
+      'format': 'basktiq-backup',
+      'schemaVersion': PortfolioBackup.legacySchemaVersion,
+      'data': {
+        PortfolioBackup.basketKey: '[]',
+        PortfolioBackup.holdingsKey: '[]',
+        PortfolioBackup.allocationKey: '{}',
+      }
+    })));
+
+    await PortfolioBackup.restore(bytes);
+
+    expect(jsonDecode(prefs.getString(PortfolioBackup.manualPricesKey)!), isEmpty);
+  });
+
+  test('rejects invalid manual quote in backup before writing anything', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final originalBaskets = prefs.getString(PortfolioBackup.basketKey);
+    final bytes = Uint8List.fromList(utf8.encode(jsonEncode({
+      'format': 'basktiq-backup',
+      'schemaVersion': PortfolioBackup.schemaVersion,
+      'data': {
+        PortfolioBackup.basketKey: '[]',
+        PortfolioBackup.holdingsKey: '[]',
+        PortfolioBackup.allocationKey: '{}',
+        PortfolioBackup.manualPricesKey: jsonEncode({'INFY': -1}),
+      }
+    })));
+
+    await expectLater(PortfolioBackup.restore(bytes), throwsFormatException);
+    expect(prefs.getString(PortfolioBackup.basketKey), originalBaskets);
   });
 
   test('invalid backup is rejected without modifying saved data', () async {

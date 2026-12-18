@@ -263,6 +263,21 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
         price.dispose();
         return;
       }
+      final duplicate = _lines.asMap().entries.any((entry) =>
+          entry.key != index &&
+          entry.value.symbol.trim().toUpperCase() == resolvedSymbol);
+      if (duplicate) {
+        if (mounted) {
+          setState(() => _error = 'This stock is already in the basket. Edit the existing row instead of adding it twice.');
+        }
+        nameFocus.dispose();
+        symbol.dispose();
+        name.dispose();
+        weight.dispose();
+        price.dispose();
+        return;
+      }
+      final previousSymbol = old?.symbol.trim().toUpperCase();
       final line = _DraftLine(
         symbol: resolvedSymbol,
         name: name.text.trim(),
@@ -276,6 +291,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
           _lines[index] = line;
         }
         _allocation = null;
+        if (previousSymbol != null) _stalePriceSymbols.remove(previousSymbol);
         _stalePriceSymbols.remove(resolvedSymbol);
         _error = null;
       });
@@ -798,7 +814,11 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                       trailing: PopupMenuButton<String>(
                         onSelected: (value) {
                           if (value == 'edit') _editLine(index);
-                          if (value == 'delete') setState(() { _lines.removeAt(index); _allocation = null; });
+                          if (value == 'delete') setState(() {
+                            final removed = _lines.removeAt(index);
+                            _stalePriceSymbols.remove(removed.symbol.toUpperCase());
+                            _allocation = null;
+                          });
                         },
                         itemBuilder: (_) => const [
                           PopupMenuItem(value: 'edit', child: Text('Edit')),

@@ -25,14 +25,18 @@ class PortfolioBackup {
         manualPricesKey: prefs.getString(manualPricesKey) ?? '{}',
       },
     };
-    return Uint8List.fromList(utf8.encode(const JsonEncoder.withIndent('  ').convert(payload)));
+    return Uint8List.fromList(
+      utf8.encode(const JsonEncoder.withIndent('  ').convert(payload)),
+    );
   }
 
   /// Validates the complete backup before writing any preference.
-  /// Missing keys are rejected to avoid silently restoring a partial backup.
+  /// Version 1 backups remain restorable; they simply contain no price overrides.
   static Future<void> restore(Uint8List bytes) async {
     final decoded = jsonDecode(utf8.decode(bytes));
-    if (decoded is! Map) throw const FormatException('Backup must be a JSON object.');
+    if (decoded is! Map) {
+      throw const FormatException('Backup must be a JSON object.');
+    }
     if (decoded['format'] != 'basktiq-backup') {
       throw const FormatException('This file is not a BasktIQ backup.');
     }
@@ -41,17 +45,22 @@ class PortfolioBackup {
       throw FormatException('Unsupported backup version: $version.');
     }
     final data = decoded['data'];
-    if (data is! Map) throw const FormatException('Backup data section is missing.');
+    if (data is! Map) {
+      throw const FormatException('Backup data section is missing.');
+    }
 
     final baskets = _decodeList(data[basketKey], 'saved baskets');
     final holdings = _decodeList(data[holdingsKey], 'portfolio holdings');
     final allocations = _decodeMap(data[allocationKey], 'basket allocations');
-    final manualPrices = version == legacySchemaVersion && data[manualPricesKey] == null
-        ? <String, dynamic>{}
-        : _decodeMap(data[manualPricesKey], 'manual market prices');
+    final manualPrices =
+        version == legacySchemaVersion && data[manualPricesKey] == null
+            ? <String, dynamic>{}
+            : _decodeMap(data[manualPricesKey], 'manual market prices');
 
     for (final basket in baskets) {
-      if (basket is! Map || basket['id'] is! String || basket['name'] is! String) {
+      if (basket is! Map ||
+          basket['id'] is! String ||
+          basket['name'] is! String) {
         throw const FormatException('Backup contains an invalid saved basket.');
       }
     }
@@ -64,44 +73,49 @@ class PortfolioBackup {
           holding['realisedPnl'] is! num) {
         throw const FormatException('Backup contains an invalid portfolio holding.');
       }
+      final quantity = (holding['quantity'] as num).toDouble();
+      final averageCost = (holding['averageCost'] as num).toDouble();
+      final costValue = (holding['costValue'] as num).toDouble();
+      final realisedPnl = (holding['realisedPnl'] as num).toDouble();
+      if (!quantity.isFinite ||
+          quantity < 0 ||
+          !averageCost.isFinite ||
+          averageCost < 0 ||
+          !costValue.isFinite ||
+          costValue < 0 ||
+          !realisedPnl.isFinite) {
+        throw const FormatException('Backup contains invalid portfolio values.');
+      }
     }
     for (final entry in allocations.entries) {
       if (entry.value is! Map) {
         throw const FormatException('Backup contains invalid basket allocations.');
       }
       for (final value in (entry.value as Map).values) {
-        if (value is! num || value < 0 || value % 1 != 0) {
-          throw const FormatException('Backup contains a non-whole or negative allocation.');
+        if (value is! num ||
+            !value.toDouble().isFinite ||
+            value < 0 ||
+            value % 1 != 0) {
+          throw const FormatException(
+            'Backup contains a non-whole or negative allocation.',
+          );
         }
       }
     }
-
     for (final entry in manualPrices.entries) {
       final symbol = entry.key.trim().toUpperCase();
       final value = entry.value;
-      if (!RegExp(r'^[A-Z0-9&_-]+
-  }
-
-  static List<dynamic> _decodeList(Object? raw, String label) {
-    if (raw is! String) throw FormatException('Backup is missing $label.');
-    final decoded = jsonDecode(raw);
-    if (decoded is! List) throw FormatException('Backup $label must be a list.');
-    return decoded;
-  }
-
-  static Map<String, dynamic> _decodeMap(Object? raw, String label) {
-    if (raw is! String) throw FormatException('Backup is missing $label.');
-    final decoded = jsonDecode(raw);
-    if (decoded is! Map) throw FormatException('Backup $label must be an object.');
-    return Map<String, dynamic>.from(decoded);
-  }
-}
-).hasMatch(symbol) ||
-          value is! num || !value.toDouble().isFinite || value <= 0) {
-        throw const FormatException('Backup contains an invalid manual market price.');
+      if (!RegExp(r'^[A-Z0-9&_-]+$').hasMatch(symbol) ||
+          value is! num ||
+          !value.toDouble().isFinite ||
+          value <= 0) {
+        throw const FormatException(
+          'Backup contains an invalid manual market price.',
+        );
       }
     }
 
+    // No preference is touched until every section has passed validation.
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(basketKey, jsonEncode(baskets));
     await prefs.setString(holdingsKey, jsonEncode(holdings));
@@ -110,16 +124,24 @@ class PortfolioBackup {
   }
 
   static List<dynamic> _decodeList(Object? raw, String label) {
-    if (raw is! String) throw FormatException('Backup is missing $label.');
+    if (raw is! String) {
+      throw FormatException('Backup is missing $label.');
+    }
     final decoded = jsonDecode(raw);
-    if (decoded is! List) throw FormatException('Backup $label must be a list.');
+    if (decoded is! List) {
+      throw FormatException('Backup $label must be a list.');
+    }
     return decoded;
   }
 
   static Map<String, dynamic> _decodeMap(Object? raw, String label) {
-    if (raw is! String) throw FormatException('Backup is missing $label.');
+    if (raw is! String) {
+      throw FormatException('Backup is missing $label.');
+    }
     final decoded = jsonDecode(raw);
-    if (decoded is! Map) throw FormatException('Backup $label must be an object.');
+    if (decoded is! Map) {
+      throw FormatException('Backup $label must be an object.');
+    }
     return Map<String, dynamic>.from(decoded);
   }
 }

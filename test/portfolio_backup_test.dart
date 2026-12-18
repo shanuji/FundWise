@@ -163,7 +163,11 @@ void main() {
       'format': 'basktiq-backup',
       'schemaVersion': PortfolioBackup.schemaVersion,
       'data': {
-        PortfolioBackup.basketKey: '[]',
+        PortfolioBackup.basketKey: jsonEncode([
+          {'id': 'b1', 'name': 'Core', 'lines': [
+            {'symbol': 'INFY', 'name': 'Infosys', 'weight': 100, 'price': 1500}
+          ]}
+        ]),
         PortfolioBackup.holdingsKey: '[]',
         PortfolioBackup.allocationKey: jsonEncode({
           'INFY': {'b1': 1.5}
@@ -212,6 +216,53 @@ void main() {
 
     await expectLater(PortfolioBackup.restore(bytes), throwsFormatException);
     expect(prefs.getString(PortfolioBackup.manualPricesKey), original);
+  });
+
+  test('rejects allocations that reference a deleted or unknown basket', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final original = prefs.getString(PortfolioBackup.allocationKey);
+    final bytes = Uint8List.fromList(utf8.encode(jsonEncode({
+      'format': 'basktiq-backup',
+      'schemaVersion': PortfolioBackup.schemaVersion,
+      'data': {
+        PortfolioBackup.basketKey: jsonEncode([
+          {'id': 'b1', 'name': 'Core', 'lines': [
+            {'symbol': 'INFY', 'name': 'Infosys', 'weight': 100, 'price': 1500}
+          ]}
+        ]),
+        PortfolioBackup.holdingsKey: '[]',
+        PortfolioBackup.allocationKey: jsonEncode({'INFY': {'deleted-basket': 2}}),
+        PortfolioBackup.manualPricesKey: '{}',
+      }
+    })));
+
+    await expectLater(PortfolioBackup.restore(bytes), throwsFormatException);
+    expect(prefs.getString(PortfolioBackup.allocationKey), original);
+  });
+
+  test('rejects allocation symbols duplicated after normalization', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final original = prefs.getString(PortfolioBackup.allocationKey);
+    final bytes = Uint8List.fromList(utf8.encode(jsonEncode({
+      'format': 'basktiq-backup',
+      'schemaVersion': PortfolioBackup.schemaVersion,
+      'data': {
+        PortfolioBackup.basketKey: jsonEncode([
+          {'id': 'b1', 'name': 'Core', 'lines': [
+            {'symbol': 'INFY', 'name': 'Infosys', 'weight': 100, 'price': 1500}
+          ]}
+        ]),
+        PortfolioBackup.holdingsKey: '[]',
+        PortfolioBackup.allocationKey: jsonEncode({
+          'INFY': {'b1': 2},
+          'infy': {'b1': 3},
+        }),
+        PortfolioBackup.manualPricesKey: '{}',
+      }
+    })));
+
+    await expectLater(PortfolioBackup.restore(bytes), throwsFormatException);
+    expect(prefs.getString(PortfolioBackup.allocationKey), original);
   });
 
 }

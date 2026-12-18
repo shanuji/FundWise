@@ -197,8 +197,10 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
         return;
       }
       await PortfolioBackup.restore(bytes);
+      _quotes.clear();
+      _quotesUpdatedAt = null;
       await _load();
-      if (mounted) setState(() { _busy = false; _notice = 'Backup restored. Saved baskets, holdings and allocations have been reloaded.'; });
+      if (mounted) setState(() { _busy = false; _notice = 'Backup restored. Saved baskets, holdings, allocations and manual prices have been reloaded.'; });
     } catch (e) {
       if (mounted) setState(() { _busy = false; _error = 'Restore failed: $e'; });
     }

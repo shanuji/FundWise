@@ -7,7 +7,7 @@ void main() {
     book.setAllocations(
       symbol: 'infy',
       holdingQuantity: 20,
-      basketQuantities: {'growth': 8, 'dividend': 5, '': 0},
+      basketQuantities: {'growth': 8, 'dividend': 5},
     );
     expect(book.allocatedQuantity('INFY'), 13);
     expect(book.unallocatedQuantity('INFY', 20), 7);
@@ -72,6 +72,14 @@ void main() {
         symbol: 'INFY',
         holdingQuantity: 10,
         basketQuantities: {'growth': 1, ' growth ': 2},
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      () => book.setAllocations(
+        symbol: 'INFY',
+        holdingQuantity: 10,
+        basketQuantities: {'growth': 0, ' growth ': 2},
       ),
       throwsArgumentError,
     );

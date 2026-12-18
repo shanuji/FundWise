@@ -133,14 +133,18 @@ class PersistedManualPriceProvider implements MarketPriceProvider {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return {};
-      return {
-        for (final entry in decoded.entries)
-          if (RegExp(r'^[A-Z0-9&_-]+$').hasMatch(_normalise(entry.key.toString())) &&
-              entry.value is num &&
-              (entry.value as num).toDouble().isFinite &&
-              (entry.value as num) > 0)
-            _normalise(entry.key.toString()): (entry.value as num).toDouble(),
-      };
+      final overrides = <String, double>{};
+      for (final entry in decoded.entries) {
+        final symbol = _normalise(entry.key.toString());
+        final value = entry.value;
+        if (RegExp(r'^[A-Z0-9&_-]+$').hasMatch(symbol) &&
+            value is num &&
+            value.toDouble().isFinite &&
+            value > 0) {
+          overrides[symbol] = value.toDouble();
+        }
+      }
+      return overrides;
     } catch (_) {
       return {};
     }

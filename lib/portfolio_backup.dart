@@ -5,7 +5,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Versioned, offline backup for all user-created basket and portfolio data.
 class PortfolioBackup {
-  static const schemaVersion = 1;
+  static const schemaVersion = 2;
+  static const legacySchemaVersion = 1;
+  static const manualPricesKey = 'basktiq_manual_market_prices_v1';
   static const basketKey = 'basktiq_saved_target_baskets';
   static const holdingsKey = 'basktiq_portfolio_holdings_v1';
   static const allocationKey = 'basktiq_portfolio_allocations_v1';
@@ -20,6 +22,7 @@ class PortfolioBackup {
         basketKey: prefs.getString(basketKey) ?? '[]',
         holdingsKey: prefs.getString(holdingsKey) ?? '[]',
         allocationKey: prefs.getString(allocationKey) ?? '{}',
+        manualPricesKey: prefs.getString(manualPricesKey) ?? '{}',
       },
     };
     return Uint8List.fromList(utf8.encode(const JsonEncoder.withIndent('  ').convert(payload)));
@@ -33,8 +36,9 @@ class PortfolioBackup {
     if (decoded['format'] != 'basktiq-backup') {
       throw const FormatException('This file is not a BasktIQ backup.');
     }
-    if (decoded['schemaVersion'] != schemaVersion) {
-      throw FormatException('Unsupported backup version: ${decoded['schemaVersion']}.');
+    final version = decoded['schemaVersion'];
+    if (version != schemaVersion && version != legacySchemaVersion) {
+      throw FormatException('Unsupported backup version: $version.');
     }
     final data = decoded['data'];
     if (data is! Map) throw const FormatException('Backup data section is missing.');
@@ -42,6 +46,9 @@ class PortfolioBackup {
     final baskets = _decodeList(data[basketKey], 'saved baskets');
     final holdings = _decodeList(data[holdingsKey], 'portfolio holdings');
     final allocations = _decodeMap(data[allocationKey], 'basket allocations');
+    final manualPrices = version == legacySchemaVersion && data[manualPricesKey] == null
+        ? <String, dynamic>{}
+        : _decodeMap(data[manualPricesKey], 'manual market prices');
 
     for (final basket in baskets) {
       if (basket is! Map || basket['id'] is! String || basket['name'] is! String) {
@@ -69,10 +76,37 @@ class PortfolioBackup {
       }
     }
 
+    for (final entry in manualPrices.entries) {
+      final symbol = entry.key.trim().toUpperCase();
+      final value = entry.value;
+      if (!RegExp(r'^[A-Z0-9&_-]+
+  }
+
+  static List<dynamic> _decodeList(Object? raw, String label) {
+    if (raw is! String) throw FormatException('Backup is missing $label.');
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) throw FormatException('Backup $label must be a list.');
+    return decoded;
+  }
+
+  static Map<String, dynamic> _decodeMap(Object? raw, String label) {
+    if (raw is! String) throw FormatException('Backup is missing $label.');
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) throw FormatException('Backup $label must be an object.');
+    return Map<String, dynamic>.from(decoded);
+  }
+}
+).hasMatch(symbol) ||
+          value is! num || !value.toDouble().isFinite || value <= 0) {
+        throw const FormatException('Backup contains an invalid manual market price.');
+      }
+    }
+
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(basketKey, jsonEncode(baskets));
     await prefs.setString(holdingsKey, jsonEncode(holdings));
     await prefs.setString(allocationKey, jsonEncode(allocations));
+    await prefs.setString(manualPricesKey, jsonEncode(manualPrices));
   }
 
   static List<dynamic> _decodeList(Object? raw, String label) {

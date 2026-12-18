@@ -114,13 +114,7 @@ class PersistedManualPriceProvider implements MarketPriceProvider {
       throw ArgumentError('Enter a valid NSE symbol and a positive price.');
     }
     final prefs = await SharedPreferences.getInstance();
-    final prices = Map<String, double>.from(
-      (prefs.getString(preferenceKey) == null
-          ? <String, double>{}
-          : (jsonDecode(prefs.getString(preferenceKey)!) as Map).map(
-              (key, value) => MapEntry(key.toString(), (value as num).toDouble()),
-            )),
-    );
+    final prices = await loadOverrides();
     prices[key] = price;
     await prefs.setString(preferenceKey, jsonEncode(prices));
   }
@@ -142,7 +136,47 @@ class PersistedManualPriceProvider implements MarketPriceProvider {
     if (decoded is! Map) return {};
     return {
       for (final entry in decoded.entries)
-        if (entry.value is num &&
+        if (RegExp(r'^[A-Z0-9&_-]+
+    };
+  }
+
+  @override
+  Future<Map<String, BasketPrice>> fetchQuotes(List<String> symbols) async {
+    final overrides = await loadOverrides();
+    final now = _clock();
+    final output = <String, BasketPrice>{
+      for (final raw in symbols)
+        if (overrides.containsKey(_normalise(raw)))
+          _normalise(raw): BasketPrice(
+            symbol: _normalise(raw),
+            price: overrides[_normalise(raw)]!,
+            fetchedAt: now,
+            source: 'Manual override',
+            isDelayed: null,
+          ),
+    };
+    final missing = symbols
+        .map(_normalise)
+        .where((symbol) => !output.containsKey(symbol))
+        .toList();
+    if (missing.isNotEmpty) {
+      final quotes = await fallback.fetchQuotes(missing);
+      for (final entry in quotes.entries) {
+        final key = _normalise(entry.key);
+        final quote = entry.value;
+        if (missing.contains(key) && quote.price.isFinite && quote.price > 0) {
+          output[key] = quote;
+        }
+      }
+    }
+    return output;
+  }
+
+  @override
+  void close() => fallback.close();
+}
+).hasMatch(_normalise(entry.key.toString())) &&
+            entry.value is num &&
             (entry.value as num).toDouble().isFinite &&
             (entry.value as num) > 0)
           _normalise(entry.key.toString()): (entry.value as num).toDouble(),

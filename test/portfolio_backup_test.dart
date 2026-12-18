@@ -122,7 +122,7 @@ void main() {
             'id': 'b1',
             'name': 'Broken basket',
             'lines': [
-              {'symbol': 'INFY', 'name': 'Infosys', 'weight': double.nan, 'price': 1500}
+              {'symbol': 'INFY', 'name': 'Infosys', 'weight': 101, 'price': 1500}
             ],
           }
         ]),

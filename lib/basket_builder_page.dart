@@ -95,7 +95,9 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   @override
   void initState() {
     super.initState();
-    _priceProvider = widget.priceProvider ?? YahooNsePriceProvider();
+    _priceProvider = widget.priceProvider ?? PersistedManualPriceProvider(
+      fallback: YahooNsePriceProvider(),
+    );
     _loadSaved();
   }
 

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:basktiq/basket_models.dart';
 import 'package:basktiq/market_data/market_price_provider.dart';
 
@@ -29,6 +30,39 @@ void main() {
       expect(quotes['INFY']!.price, 1510);
       expect(quotes['INFY']!.source, 'Manual override');
       expect(quotes['TCS']!.price, 3500);
+    });
+
+    test('persisted manual override survives refresh and falls back when cleared', () async {
+      SharedPreferences.setMockInitialValues({});
+      final fallback = _FakeProvider({
+        'INFY': _quote('INFY', 1490, 'Public feed'),
+        'TCS': _quote('TCS', 3500, 'Public feed'),
+      });
+      final provider = PersistedManualPriceProvider(fallback: fallback);
+      await PersistedManualPriceProvider.saveOverride(' infy ', 1525.50);
+
+      final first = await provider.fetchQuotes(['INFY', 'TCS']);
+      expect(first['INFY']!.price, 1525.50);
+      expect(first['INFY']!.source, 'Manual override');
+      expect(first['TCS']!.price, 3500);
+
+      final secondProvider = PersistedManualPriceProvider(fallback: fallback);
+      final afterRecreation = await secondProvider.fetchQuotes(['INFY']);
+      expect(afterRecreation['INFY']!.price, 1525.50);
+
+      await PersistedManualPriceProvider.removeOverride('INFY');
+      final afterClear = await secondProvider.fetchQuotes(['INFY']);
+      expect(afterClear['INFY']!.price, 1490);
+      expect(afterClear['INFY']!.source, 'Public feed');
+    });
+
+    test('rejects invalid persisted manual prices', () async {
+      SharedPreferences.setMockInitialValues({});
+      await expectLater(
+        PersistedManualPriceProvider.saveOverride('INFY', 0),
+        throwsArgumentError,
+      );
+      expect(await PersistedManualPriceProvider.loadOverrides(), isEmpty);
     });
 
     test('invalid fallback quote is ignored', () async {

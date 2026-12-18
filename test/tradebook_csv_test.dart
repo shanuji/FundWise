@@ -125,6 +125,36 @@ void main() {
     expect(imported.positions.single.netQuantity, 2);
   });
 
+  test('counts XLSX executed rows with missing symbols as skipped', () {
+    final workbook = Excel.createExcel();
+    final sheet = workbook['Trades'];
+    const headers = ['Symbol', 'Trade Date', 'Trade Type', 'Quantity', 'Price'];
+    for (var i = 0; i < headers.length; i++) {
+      sheet.cell(CellIndex.indexByColumnRow(columnIndex: i, rowIndex: 0)).value =
+          TextCellValue(headers[i]);
+    }
+    const rows = [
+      ['ABC', '2026-01-01', 'buy', '3', '50'],
+      ['', '2026-01-02', 'buy', '2', '55'],
+      ['ABC', '2026-01-03', 'sell', '1', '60'],
+    ];
+    for (var row = 0; row < rows.length; row++) {
+      for (var column = 0; column < rows[row].length; column++) {
+        sheet.cell(CellIndex.indexByColumnRow(
+          columnIndex: column,
+          rowIndex: row + 1,
+        )).value = TextCellValue(rows[row][column]);
+      }
+    }
+
+    final imported = TradebookImport.parseXlsx(
+      Uint8List.fromList(workbook.encode()!),
+    );
+    expect(imported.trades, hasLength(2));
+    expect(imported.skippedRowCount, 1);
+    expect(imported.positions.single.netQuantity, 2);
+  });
+
   test('rejects CSV without required tradebook columns', () {
     const csv = 'Name,Value\nABC,10\n';
     expect(

@@ -44,19 +44,23 @@ class PortfolioAllocationBook {
     if (holdingQuantity < 0) {
       throw ArgumentError.value(holdingQuantity, 'holdingQuantity');
     }
-    if (basketQuantities.values.any((quantity) => quantity < 0)) {
-      throw ArgumentError('Basket quantities cannot be negative.');
+    final clean = <String, int>{};
+    for (final entry in basketQuantities.entries) {
+      final basketId = entry.key.trim();
+      if (basketId.isEmpty || clean.containsKey(basketId)) {
+        throw ArgumentError('Basket IDs must be non-empty and unique.');
+      }
+      if (entry.value < 0) {
+        throw ArgumentError('Basket quantities cannot be negative.');
+      }
+      if (entry.value > 0) clean[basketId] = entry.value;
     }
-    final total = basketQuantities.values.fold<int>(0, (sum, q) => sum + q);
+    final total = clean.values.fold<int>(0, (sum, q) => sum + q);
     if (total > holdingQuantity) {
       throw ArgumentError(
         'Allocated quantity ($total) exceeds broker holding ($holdingQuantity).',
       );
     }
-    final clean = <String, int>{
-      for (final entry in basketQuantities.entries)
-        if (entry.value > 0) entry.key: entry.value,
-    };
     final key = _key(symbol);
     if (clean.isEmpty) {
       _bySymbol.remove(key);

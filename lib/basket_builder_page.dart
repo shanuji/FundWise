@@ -85,6 +85,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   final _nameController = TextEditingController(text: 'My new basket');
   final _lines = <_DraftLine>[];
   final _saved = <_SavedBasket>[];
+  final _stalePriceSymbols = <String>{};
   List<ImportedPosition> _tradebookPositions = [];
   int _tradebookTradeCount = 0;
   int _tradebookSkippedRows = 0;
@@ -274,6 +275,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
           _lines[index] = line;
         }
         _allocation = null;
+        _stalePriceSymbols.remove(resolvedSymbol);
         _error = null;
       });
     }
@@ -296,6 +298,11 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       if (!mounted) return;
       setState(() {
         var updated = 0;
+        _stalePriceSymbols
+          ..clear()
+          ..addAll(_lines
+              .where((line) => line.price > 0 && !quotes.containsKey(line.symbol.toUpperCase()))
+              .map((line) => line.symbol.toUpperCase()));
         for (final line in _lines) {
           final quote = quotes[line.symbol.toUpperCase()];
           if (quote != null) { line.price = quote.price; updated++; }
@@ -305,7 +312,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
         final sources = quotes.values.map((quote) => quote.source).toSet().join(', ');
         _notice = updated == 0
             ? 'No quotes returned. The selected provider may be unavailable or rate-limited. Prices were not changed.'
-            : 'Updated $updated of ${symbols.length} stocks from $sources. Quote timestamps reflect the provider timestamp. Verify before trading.';
+            : 'Updated $updated of ${symbols.length} stocks from $sources. ${_stalePriceSymbols.isNotEmpty ? '${_stalePriceSymbols.length} cached prices remain stale: ${_stalePriceSymbols.join(', ')}. ' : ''}Verify prices before trading.';
       });
     } catch (e) {
       if (mounted) setState(() { _busy = false; _error = 'Price refresh failed: $e'; });
@@ -417,6 +424,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
           _lines
             ..clear()
             ..addAll(extracted);
+          _stalePriceSymbols.clear();
           _allocation = null;
           final resolvedCount = extracted.where((line) => line.symbol.isNotEmpty).length;
           _notice = 'Read ${extracted.length} rows; matched ${resolvedCount} NSE tickers. Review company names and weights. Unmatched tickers need manual review.';
@@ -493,6 +501,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
         _lines
           ..clear()
           ..addAll(lines);
+        _stalePriceSymbols.clear();
         _allocation = null;
         _busy = false;
         _notice = 'Imported ${imported.trades.length} valid trades across ${imported.positions.length} symbols. Added ${open.length} open holdings to the editable basket. Initial weights are equal placeholders; edit them to your target allocation.' + (imported.skippedRowCount > 0 ? ' WARNING: ${imported.skippedRowCount} executed rows were skipped; this draft may be incomplete.' : '') + ' Fetching latest available quotes…';
@@ -614,6 +623,9 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
           weight: line.weight,
           price: line.price,
         )));
+      _stalePriceSymbols
+        ..clear()
+        ..addAll(basket.lines.where((line) => line.price > 0).map((line) => line.symbol.toUpperCase()));
       _allocation = null;
       _error = null;
       _notice = 'Loaded saved basket “${basket.name}”.';
@@ -760,7 +772,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                     final line = _lines[index];
                     return ListTile(
                       title: Text(line.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, color: _navy, fontSize: 14)),
-                      subtitle: Text(line.price > 0 ? '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  ₹${line.price.toStringAsFixed(2)}' : '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  Price needed', style: TextStyle(color: line.price > 0 && line.symbol.isNotEmpty ? const Color(0xFF58738B) : _red, fontSize: 12)),
+                      subtitle: Text(line.price > 0 ? '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  ₹${line.price.toStringAsFixed(2)}${_stalePriceSymbols.contains(line.symbol.toUpperCase()) ? '  •  STALE PRICE — refresh before use' : ''}' : '${line.symbol.isEmpty ? 'Ticker needed' : line.symbol}  •  Price needed', style: TextStyle(color: line.price > 0 && line.symbol.isNotEmpty ? (_stalePriceSymbols.contains(line.symbol.toUpperCase()) ? _red : const Color(0xFF58738B)) : _red, fontSize: 12)),
                       leading: CircleAvatar(radius: 23, backgroundColor: const Color(0xFFDDF1FB), child: Text('${line.weight.toStringAsFixed(2)}%', style: const TextStyle(fontSize: 11, color: _blue, fontWeight: FontWeight.bold))),
                       dense: true,
                       minVerticalPadding: 8,

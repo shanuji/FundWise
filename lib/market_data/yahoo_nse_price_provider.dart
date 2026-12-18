@@ -41,13 +41,19 @@ class YahooNsePriceProvider implements MarketPriceProvider {
           'interval': '1m',
           'includePrePost': 'false',
         });
-        final candidate = await _client.get(uri, headers: const {
-          'Accept': 'application/json',
-          'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36',
-        }).timeout(timeout);
-        if (candidate.statusCode == 200) {
-          response = candidate;
-          break;
+        try {
+          final candidate = await _client.get(uri, headers: const {
+            'Accept': 'application/json',
+            'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36',
+          }).timeout(timeout);
+          if (candidate.statusCode == 200) {
+            response = candidate;
+            break;
+          }
+        } catch (_) {
+          // A transient failure on one Yahoo host should not prevent trying
+          // the alternate host for the same symbol.
+          continue;
         }
       }
       if (response == null) return null;
@@ -65,7 +71,6 @@ class YahooNsePriceProvider implements MarketPriceProvider {
       final fetchedAt = rawTime is num
           ? DateTime.fromMillisecondsSinceEpoch(rawTime.toInt() * 1000, isUtc: true).toLocal()
           : DateTime.now();
-      final marketState = meta['marketState']?.toString() ?? '';
       return BasketPrice(
         symbol: symbol,
         price: price,

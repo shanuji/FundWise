@@ -274,17 +274,29 @@ class TradebookImport {
     int skippedRowCount = 0,
   }) {
     if (trades.isEmpty) throw const FormatException('No valid buy/sell trade rows were found.');
-    // Preserve the source row order when execution timestamps are absent.
-    // Sorting a missing timestamp as midnight can move a later row ahead of
-    // earlier same-day trades and corrupt FIFO lot matching.
+    // Sort by execution time only when every trade on that calendar day
+    // has one. If even a single row is missing its timestamp, preserve source
+    // order for the whole day: comparing timed pairs but source-ordering
+    // untimed pairs can create a non-transitive comparator and scramble FIFO.
+    String dayKey(DateTime date) =>
+        '${date.year.toString().padLeft(4, '0')}-'
+        '${date.month.toString().padLeft(2, '0')}-'
+        '${date.day.toString().padLeft(2, '0')}';
+    final hasCompleteTimes = <String, bool>{};
+    for (final trade in trades) {
+      final key = dayKey(trade.tradeDate);
+      hasCompleteTimes.update(
+        key,
+        (complete) => complete && trade.executionTime != null,
+        ifAbsent: () => trade.executionTime != null,
+      );
+    }
     final ordered = trades.asMap().entries.toList()
       ..sort((a, b) {
         final byDate = a.value.tradeDate.compareTo(b.value.tradeDate);
         if (byDate != 0) return byDate;
-        final aTime = a.value.executionTime;
-        final bTime = b.value.executionTime;
-        if (aTime != null && bTime != null) {
-          final byTime = aTime.compareTo(bTime);
+        if (hasCompleteTimes[dayKey(a.value.tradeDate)] == true) {
+          final byTime = a.value.executionTime!.compareTo(b.value.executionTime!);
           if (byTime != 0) return byTime;
         }
         return a.key.compareTo(b.key);

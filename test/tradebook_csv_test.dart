@@ -113,10 +113,10 @@ void main() {
   });
 
   test('preserves source order when any same-day trade lacks execution time', () {
-    const csv = 'symbol,trade date,trade type,quantity,price,order execution time\\n'
-        'ABC,2026-01-01,buy,5,100,2026-01-01T11:00:00\\n'
-        'ABC,2026-01-01,sell,3,110,\\n'
-        'ABC,2026-01-01,buy,3,90,2026-01-01T09:00:00\\n';
+    const csv = 'symbol,trade date,trade type,quantity,price,order execution time\n'
+        'ABC,2026-01-01,buy,5,100,2026-01-01T11:00:00\n'
+        'ABC,2026-01-01,sell,3,110,\n'
+        'ABC,2026-01-01,buy,3,90,2026-01-01T09:00:00\n';
     final imported = TradebookImport.parseCsv(
       Uint8List.fromList(utf8.encode(csv)),
     );

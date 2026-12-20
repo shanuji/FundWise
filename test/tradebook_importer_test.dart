@@ -39,4 +39,30 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test('parses Zerodha-style CSV and skips malformed executed rows', () {
+    const csv = 'Trade Date,Exchange,Segment,Series,Trade Type,Quantity,Price,Trade ID,Order ID,Order Execution Time,Symbol,ISIN\\n'
+        '01-01-2026,NSE,EQ,EQ,buy,10,100,1,11,2026-01-01T10:00:00,ABC,INE000A01000\\n'
+        '02-01-2026,NSE,EQ,EQ,sell,4,120,2,12,2026-01-02T10:00:00,ABC,INE000A01000\\n'
+        '03-01-2026,NSE,EQ,EQ,buy,not-a-number,100,3,13,,ABC,INE000A01000\\n';
+    final imported = TradebookImport.parseCsv(Uint8List.fromList(csv.codeUnits));
+    expect(imported.trades, hasLength(2));
+    expect(imported.skippedRowCount, 1);
+    expect(imported.positions.single.netQuantity, 6);
+    expect(imported.positions.single.realisedPnl, 80);
+  });
+
+  test('tracks a net short position and closes it FIFO on a later buy', () {
+    const csv = 'Symbol,Trade Date,Trade Type,Quantity,Price\\n'
+        'ABC,01-01-2026,sell,10,120\\n'
+        'ABC,02-01-2026,buy,4,100\\n'
+        'ABC,03-01-2026,buy,8,90\\n';
+    final imported = TradebookImport.parseCsv(Uint8List.fromList(csv.codeUnits));
+    final position = imported.positions.single;
+    expect(position.netQuantity, 2);
+    expect(position.realisedPnl, closeTo(260, 0.001));
+    expect(position.averageCost, 90);
+    expect(position.costValue, 180);
+  });
+
 }

@@ -197,9 +197,14 @@ class BasketOptimizer {
     final totalWeight =
         constituents.fold<double>(0, (sum, item) => sum + item.targetWeight);
     if (totalWeight <= 0) throw ArgumentError('Invalid target weights.');
+    final normalizedPrices = <String, double>{};
+    for (final entry in prices.entries) {
+      final key = entry.key.trim().toUpperCase();
+      if (key.isNotEmpty) normalizedPrices[key] = entry.value;
+    }
     var minimum = 0.0;
     for (final item in constituents) {
-      final price = prices[item.symbol.toUpperCase()];
+      final price = normalizedPrices[item.symbol.trim().toUpperCase()];
       if (price == null || !price.isFinite || price <= 0) {
         throw ArgumentError('A valid price is required for ${item.symbol}.');
       }

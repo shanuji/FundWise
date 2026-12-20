@@ -78,6 +78,28 @@ void main() {
     expect(minimum, closeTo(200, 0.001));
   });
 
+  test('rejects invalid theoretical minimum weights and duplicate symbols', () {
+    expect(
+      () => optimizer.theoreticalMinimum(
+        constituents: [
+          BasketConstituent(symbol: 'AAA', name: 'Alpha', targetWeight: 0),
+        ],
+        prices: {'AAA': 100},
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      () => optimizer.theoreticalMinimum(
+        constituents: [
+          BasketConstituent(symbol: 'AAA', name: 'Alpha', targetWeight: 50),
+          BasketConstituent(symbol: ' aaa ', name: 'Duplicate', targetWeight: 50),
+        ],
+        prices: {'AAA': 100},
+      ),
+      throwsArgumentError,
+    );
+  });
+
   test('rejects incomplete price maps', () {
     expect(
       () => optimizer.calculate(

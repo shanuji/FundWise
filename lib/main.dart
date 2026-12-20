@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'basket_builder_page.dart';
 import 'portfolio_holdings_page.dart';
 
@@ -110,9 +113,61 @@ class _BasktIQShellState extends State<BasktIQShell> {
   }
 }
 
-class _Dashboard extends StatelessWidget {
+class _Dashboard extends StatefulWidget {
   final VoidCallback onCreate;
   const _Dashboard({required this.onCreate});
+
+  @override
+  State<_Dashboard> createState() => _DashboardState();
+}
+
+class _DashboardState extends State<_Dashboard> {
+  int _basketCount = 0;
+  int _holdingCount = 0;
+  int _shareCount = 0;
+  bool _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadOverview();
+  }
+
+  Future<void> _loadOverview() async {
+    final prefs = await SharedPreferences.getInstance();
+    var basketCount = 0;
+    var holdingCount = 0;
+    var shareCount = 0;
+    try {
+      final baskets = jsonDecode(
+        prefs.getString('basktiq_saved_target_baskets') ?? '[]',
+      );
+      if (baskets is List) basketCount = baskets.length;
+    } catch (_) {}
+    try {
+      final holdings = jsonDecode(
+        prefs.getString('basktiq_portfolio_holdings_v1') ?? '[]',
+      );
+      if (holdings is List) {
+        for (final row in holdings) {
+          if (row is Map) {
+            final quantity = row['quantity'];
+            if (quantity is num && quantity.isFinite && quantity > 0) {
+              holdingCount++;
+              shareCount += quantity.round();
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _basketCount = basketCount;
+      _holdingCount = holdingCount;
+      _shareCount = shareCount;
+      _loaded = true;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -155,13 +210,33 @@ class _Dashboard extends StatelessWidget {
                 const Text('Import stock weights, identify NSE tickers and calculate whole-share quantities for your budget.', style: TextStyle(color: Color(0xFFE0F5FF), height: 1.45, fontSize: 13)),
                 const SizedBox(height: 20),
                 FilledButton.icon(
-                  onPressed: onCreate,
+                  onPressed: widget.onCreate,
                   style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: _midnight, padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14)),
                   icon: const Icon(Icons.add_rounded),
                   label: const Text('Create a basket', style: TextStyle(fontWeight: FontWeight.w800)),
                 ),
               ]),
             ),
+            const SizedBox(height: 18),
+            Row(children: [
+              Expanded(child: _OverviewMetric(
+                icon: Icons.grid_view_rounded,
+                label: 'Saved baskets',
+                value: _loaded ? '$_basketCount' : '—',
+              )),
+              const SizedBox(width: 10),
+              Expanded(child: _OverviewMetric(
+                icon: Icons.pie_chart_outline_rounded,
+                label: 'Open holdings',
+                value: _loaded ? '$_holdingCount' : '—',
+              )),
+              const SizedBox(width: 10),
+              Expanded(child: _OverviewMetric(
+                icon: Icons.stacked_bar_chart_rounded,
+                label: 'Shares held',
+                value: _loaded ? '$_shareCount' : '—',
+              )),
+            ]),
             const SizedBox(height: 22),
             const Text('HOW IT WORKS', style: TextStyle(color: Color(0xFF58738B), fontSize: 11, letterSpacing: 1.4, fontWeight: FontWeight.w800)),
             const SizedBox(height: 12),
@@ -206,6 +281,43 @@ class _StepCard extends StatelessWidget {
         ])),
         const Icon(Icons.chevron_right_rounded, color: Color(0xFF8AA8BA)),
       ]),
+    ),
+  );
+}
+
+class _OverviewMetric extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+
+  const _OverviewMetric({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+    decoration: BoxDecoration(
+      color: Colors.white.withValues(alpha: .76),
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: Colors.white),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, color: const Color(0xFF287D9C), size: 19),
+        const SizedBox(height: 8),
+        Text(value, style: const TextStyle(
+          color: _midnight, fontSize: 21, fontWeight: FontWeight.w900,
+        )),
+        const SizedBox(height: 2),
+        Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: Color(0xFF58738B), fontSize: 10, fontWeight: FontWeight.w600,
+          )),
+      ],
     ),
   );
 }

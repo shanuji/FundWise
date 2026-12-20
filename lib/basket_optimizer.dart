@@ -32,12 +32,17 @@ class BasketOptimizer {
     }
 
     final symbols = <String>{};
+    final normalizedPrices = <String, double>{};
+    for (final entry in prices.entries) {
+      final key = entry.key.trim().toUpperCase();
+      if (key.isNotEmpty) normalizedPrices[key] = entry.value;
+    }
     for (final item in constituents) {
       final symbol = item.symbol.trim().toUpperCase();
       if (symbol.isEmpty || !symbols.add(symbol)) {
         throw ArgumentError('Stock symbols must be non-empty and unique.');
       }
-      final price = prices[symbol];
+      final price = normalizedPrices[symbol];
       if (price == null || !price.isFinite || price <= 0) {
         throw ArgumentError('A valid price is required for $symbol.');
       }
@@ -55,20 +60,20 @@ class BasketOptimizer {
     final quantities = List<int>.generate(
       constituents.length,
       (index) => (targetValues[index] /
-              prices[constituents[index].symbol.toUpperCase()]!)
+              normalizedPrices[constituents[index].symbol.trim().toUpperCase()]!)
           .floor(),
     );
     var deployed = 0.0;
     for (var i = 0; i < constituents.length; i++) {
       deployed += quantities[i] *
-          prices[constituents[i].symbol.toUpperCase()]!;
+          normalizedPrices[constituents[i].symbol.trim().toUpperCase()]!;
     }
     var cash = budget - deployed;
 
     double objective(List<int> qty, double remainingCash) {
       var error = (remainingCash / budget) * (remainingCash / budget);
       for (var i = 0; i < constituents.length; i++) {
-        final value = qty[i] * prices[constituents[i].symbol.toUpperCase()]!;
+        final value = qty[i] * normalizedPrices[constituents[i].symbol.trim().toUpperCase()]!;
         final delta = (value - targetValues[i]) / budget;
         error += delta * delta;
       }
@@ -83,7 +88,7 @@ class BasketOptimizer {
       var bestSpend = 0.0;
 
       for (var i = 0; i < constituents.length; i++) {
-        final price = prices[constituents[i].symbol.toUpperCase()]!;
+        final price = normalizedPrices[constituents[i].symbol.trim().toUpperCase()]!;
         if (price > cash + 0.000001) continue;
         quantities[i]++;
         final candidateCash = cash - price;
@@ -101,7 +106,7 @@ class BasketOptimizer {
 
       if (bestIndex < 0) break;
       final price =
-          prices[constituents[bestIndex].symbol.toUpperCase()]!;
+          normalizedPrices[constituents[bestIndex].symbol.trim().toUpperCase()]!;
       quantities[bestIndex]++;
       deployed += price;
       cash -= price;
@@ -123,11 +128,11 @@ class BasketOptimizer {
       for (var sell = 0; sell < constituents.length; sell++) {
         if (quantities[sell] <= 0) continue;
         final sellPrice =
-            prices[constituents[sell].symbol.toUpperCase()]!;
+            normalizedPrices[constituents[sell].symbol.trim().toUpperCase()]!;
         for (var buy = 0; buy < constituents.length; buy++) {
           if (buy == sell) continue;
           final buyPrice =
-              prices[constituents[buy].symbol.toUpperCase()]!;
+              normalizedPrices[constituents[buy].symbol.trim().toUpperCase()]!;
           final candidateCash = cash + sellPrice - buyPrice;
           if (candidateCash < -0.000001) continue;
 
@@ -161,7 +166,7 @@ class BasketOptimizer {
     final lines = <BasketAllocationLine>[];
     for (var i = 0; i < constituents.length; i++) {
       final item = constituents[i];
-      final price = prices[item.symbol.toUpperCase()]!;
+      final price = normalizedPrices[item.symbol.trim().toUpperCase()]!;
       final allocated = quantities[i] * price;
       lines.add(BasketAllocationLine(
         constituent: item,

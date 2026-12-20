@@ -54,6 +54,19 @@ void main() {
     expect(result.lines.every((line) => line.quantity >= 0), isTrue);
   });
 
+  test('normalizes whitespace and case in symbols and price keys', () {
+    final result = optimizer.calculate(
+      budget: 1000,
+      constituents: [
+        BasketConstituent(symbol: ' aaa ', name: 'Alpha', targetWeight: 50),
+        BasketConstituent(symbol: 'BbB', name: 'Beta', targetWeight: 50),
+      ],
+      prices: {'AAA': 100, ' bbb ': 100},
+    );
+    expect(result.lines.map((line) => line.quantity).toList(), [5, 5]);
+    expect(result.deployed, closeTo(1000, 0.001));
+  });
+
   test('rejects incomplete price maps', () {
     expect(
       () => optimizer.calculate(

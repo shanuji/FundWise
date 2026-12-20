@@ -52,6 +52,19 @@ void main() {
     expect(imported.positions.single.realisedPnl, 80);
   });
 
+  test('handles a position crossing from long to short and back to long', () {
+    const csv = 'Symbol,Trade Date,Trade Type,Quantity,Price\n'
+        'ABC,01-01-2026,buy,10,100\n'
+        'ABC,02-01-2026,sell,15,120\n'
+        'ABC,03-01-2026,buy,10,90\n';
+    final imported = TradebookImport.parseCsv(Uint8List.fromList(csv.codeUnits));
+    final position = imported.positions.single;
+    expect(position.netQuantity, 5);
+    expect(position.averageCost, 90);
+    expect(position.costValue, 450);
+    expect(position.realisedPnl, closeTo(350, 0.001));
+  });
+
   test('tracks a net short position and closes it FIFO on a later buy', () {
     const csv = 'Symbol,Trade Date,Trade Type,Quantity,Price\n'
         'ABC,01-01-2026,sell,10,120\n'

@@ -15,6 +15,34 @@ void main() {
       expect(result.unpricedCount, 0);
     });
 
+    test('excludes invalid cost basis instead of contaminating P&L', () {
+      final result = PortfolioValuation.calculate(const [
+        PortfolioValuationInput(
+          symbol: 'INFY',
+          quantity: 10,
+          costValue: double.nan,
+          marketPrice: 1500,
+        ),
+        PortfolioValuationInput(
+          symbol: 'TCS',
+          quantity: 2,
+          costValue: -7000,
+          marketPrice: 3500,
+        ),
+        PortfolioValuationInput(
+          symbol: 'HDFCBANK',
+          quantity: 1,
+          costValue: 1500,
+          marketPrice: 1600,
+        ),
+      ]);
+      expect(result.marketValue, 1600);
+      expect(result.pricedCostValue, 1500);
+      expect(result.unrealisedPnl, 100);
+      expect(result.pricedCount, 1);
+      expect(result.unpricedCount, 2);
+    });
+
     test('excludes missing or invalid quotes instead of treating them as zero', () {
       final result = PortfolioValuation.calculate(const [
         PortfolioValuationInput(symbol: 'INFY', quantity: 10, costValue: 14000, marketPrice: 1500),
@@ -41,6 +69,27 @@ void main() {
       expect(result.marketValue, 590);
       expect(result.pricedCostValue, 500);
       expect(result.unrealisedPnl, 90);
+    });
+
+    test('excludes invalid average cost from basket P&L', () {
+      final result = PortfolioBasketValuation.calculate(const [
+        PortfolioBasketHoldingInput(
+          allocatedQuantity: 2,
+          averageCost: double.infinity,
+          marketPrice: 125,
+        ),
+        PortfolioBasketHoldingInput(
+          allocatedQuantity: 3,
+          averageCost: 50,
+          marketPrice: 60,
+        ),
+      ]);
+      expect(result.allocatedShares, 5);
+      expect(result.pricedPositions, 1);
+      expect(result.unpricedPositions, 1);
+      expect(result.marketValue, 180);
+      expect(result.pricedCostValue, 150);
+      expect(result.unrealisedPnl, 30);
     });
 
     test('marks missing quotes as unpriced and excludes them from P&L', () {

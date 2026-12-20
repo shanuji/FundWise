@@ -274,7 +274,10 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
         _toDate = imported.toDate;
         _importedAt = DateTime.now();
         _busy = false;
-        _notice = 'Imported complete tradebook: ${holdings.length} open long holdings from ' +
+        _notice = (imported.skippedRowCount == 0
+            ? 'Imported complete tradebook: '
+            : 'Imported incomplete tradebook snapshot: ') +
+            '${holdings.length} open long holdings from ' +
             imported.trades.length.toString() + ' valid executed trades. ' +
             'Existing basket allocations were preserved.' +
             (shortPositions > 0

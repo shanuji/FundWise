@@ -67,6 +67,17 @@ void main() {
     expect(result.deployed, closeTo(1000, 0.001));
   });
 
+  test('normalizes symbols in theoretical minimum calculation', () {
+    final minimum = optimizer.theoreticalMinimum(
+      constituents: [
+        BasketConstituent(symbol: ' aaa ', name: 'Alpha', targetWeight: 50),
+        BasketConstituent(symbol: 'BbB', name: 'Beta', targetWeight: 50),
+      ],
+      prices: {'AAA': 100, ' bbb ': 100},
+    );
+    expect(minimum, closeTo(200, 0.001));
+  });
+
   test('rejects incomplete price maps', () {
     expect(
       () => optimizer.calculate(

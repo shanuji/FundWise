@@ -36,8 +36,13 @@ class PortfolioValuation {
     var unpricedCount = 0;
     for (final holding in holdings) {
       final price = holding.marketPrice;
-      if (price == null || !price.isFinite || price <= 0 ||
-          !holding.quantity.isFinite || holding.quantity <= 0) {
+      if (price == null ||
+          !price.isFinite ||
+          price <= 0 ||
+          !holding.quantity.isFinite ||
+          holding.quantity <= 0 ||
+          !holding.costValue.isFinite ||
+          holding.costValue < 0) {
         unpricedCount++;
         continue;
       }
@@ -96,7 +101,11 @@ class PortfolioBasketValuation {
       if (holding.allocatedQuantity <= 0) continue;
       allocatedShares += holding.allocatedQuantity;
       final price = holding.marketPrice;
-      if (price == null || !price.isFinite || price <= 0) {
+      if (price == null ||
+          !price.isFinite ||
+          price <= 0 ||
+          !holding.averageCost.isFinite ||
+          holding.averageCost < 0) {
         unpricedPositions++;
         continue;
       }

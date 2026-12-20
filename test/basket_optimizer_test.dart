@@ -45,9 +45,11 @@ void main() {
       prices: {'AAA': 27, 'BBB': 97, 'CCC': 32},
     );
 
-    expect(result.lines.map((line) => line.quantity).toList(), [4, 2, 0]);
-    expect(result.deployed, closeTo(302, 0.001));
-    expect(result.cashRemaining, closeTo(91, 0.001));
+    // Target-floor seeding finds a much closer integer allocation than
+    // starting from zero and greedily buying only locally improving shares.
+    expect(result.lines.map((line) => line.quantity).toList(), [6, 2, 1]);
+    expect(result.deployed, closeTo(388, 0.001));
+    expect(result.cashRemaining, closeTo(5, 0.001));
     expect(result.deployed + result.cashRemaining, closeTo(393, 0.001));
     expect(result.lines.every((line) => line.quantity >= 0), isTrue);
   });

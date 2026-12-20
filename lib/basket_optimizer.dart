@@ -43,12 +43,27 @@ class BasketOptimizer {
       }
     }
 
-    final quantities = List<int>.filled(constituents.length, 0);
     final targetValues = constituents
         .map((item) => budget * item.targetWeight / totalWeight)
         .toList();
+
+    // Start at each constituent's whole-share target allocation. Flooring
+    // every target value guarantees this seed cannot exceed the budget and
+    // avoids the old zero-to-budget greedy walk, which could stop at a poor
+    // local solution simply because the first share of an expensive stock
+    // increased the cash-bucket error.
+    final quantities = List<int>.generate(
+      constituents.length,
+      (index) => (targetValues[index] /
+              prices[constituents[index].symbol.toUpperCase()]!)
+          .floor(),
+    );
     var deployed = 0.0;
-    var cash = budget;
+    for (var i = 0; i < constituents.length; i++) {
+      deployed += quantities[i] *
+          prices[constituents[i].symbol.toUpperCase()]!;
+    }
+    var cash = budget - deployed;
 
     double objective(List<int> qty, double remainingCash) {
       var error = (remainingCash / budget) * (remainingCash / budget);

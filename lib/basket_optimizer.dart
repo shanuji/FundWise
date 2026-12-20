@@ -196,7 +196,19 @@ class BasketOptimizer {
     }
     final totalWeight =
         constituents.fold<double>(0, (sum, item) => sum + item.targetWeight);
-    if (totalWeight <= 0) throw ArgumentError('Invalid target weights.');
+    if (!totalWeight.isFinite ||
+        totalWeight <= 0 ||
+        constituents.any((item) =>
+            !item.targetWeight.isFinite || item.targetWeight <= 0)) {
+      throw ArgumentError('Target weights must be finite and positive.');
+    }
+    final symbols = constituents
+        .map((item) => item.symbol.trim().toUpperCase())
+        .toList();
+    if (symbols.any((symbol) => symbol.isEmpty) ||
+        symbols.toSet().length != symbols.length) {
+      throw ArgumentError('Stock symbols must be non-empty and unique.');
+    }
     final normalizedPrices = <String, double>{};
     for (final entry in prices.entries) {
       final key = entry.key.trim().toUpperCase();

@@ -176,11 +176,9 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
       }
       final bytes = picked.files.single.bytes;
       if (bytes == null) throw const FormatException('Could not read the selected backup file.');
-      // Validate first without touching preferences by checking the backup envelope.
-      final decoded = jsonDecode(utf8.decode(bytes));
-      if (decoded is! Map || decoded['format'] != 'basktiq-backup') {
-        throw const FormatException('This file is not a BasktIQ backup.');
-      }
+      // Validate every section before asking the user to confirm replacement.
+      // This keeps malformed backups from triggering a destructive confirmation.
+      PortfolioBackup.validate(bytes);
       if (!mounted) return;
       final confirmed = await showDialog<bool>(
         context: context,

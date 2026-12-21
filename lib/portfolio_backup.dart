@@ -32,7 +32,7 @@ class PortfolioBackup {
 
   /// Validates the complete backup before writing any preference.
   /// Version 1 backups remain restorable; they simply contain no price overrides.
-  static Future<void> restore(Uint8List bytes) async {
+  static Map<String, String> validate(Uint8List bytes) {
     final decoded = jsonDecode(utf8.decode(bytes));
     if (decoded is! Map) {
       throw const FormatException('Backup must be a JSON object.');
@@ -163,12 +163,21 @@ class PortfolioBackup {
       }
     }
 
-    // No preference is touched until every section has passed validation.
+    return {
+      basketKey: jsonEncode(baskets),
+      holdingsKey: jsonEncode(holdings),
+      allocationKey: jsonEncode(allocations),
+      manualPricesKey: jsonEncode(manualPrices),
+    };
+  }
+
+  static Future<void> restore(Uint8List bytes) async {
+    final validated = validate(bytes);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(basketKey, jsonEncode(baskets));
-    await prefs.setString(holdingsKey, jsonEncode(holdings));
-    await prefs.setString(allocationKey, jsonEncode(allocations));
-    await prefs.setString(manualPricesKey, jsonEncode(manualPrices));
+    await prefs.setString(basketKey, validated[basketKey]!);
+    await prefs.setString(holdingsKey, validated[holdingsKey]!);
+    await prefs.setString(allocationKey, validated[allocationKey]!);
+    await prefs.setString(manualPricesKey, validated[manualPricesKey]!);
   }
 
   static List<dynamic> _decodeList(Object? raw, String label) {

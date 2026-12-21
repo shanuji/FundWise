@@ -121,6 +121,26 @@ void main() {
       );
     });
 
+    test('continues to the next quote provider when one provider throws', () async {
+      final provider = PriorityMarketPriceProvider([
+        _ThrowingProvider(),
+        _FakeProvider({'INFY': _quote('INFY', 1500, 'Backup feed')}),
+      ]);
+      final quotes = await provider.fetchQuotes(['INFY']);
+      expect(quotes['INFY']!.price, 1500);
+      expect(quotes['INFY']!.source, 'Backup feed');
+    });
+
+    test('returns persisted manual overrides when the online fallback throws', () async {
+      SharedPreferences.setMockInitialValues({});
+      await PersistedManualPriceProvider.saveOverride('INFY', 1525);
+      final provider = PersistedManualPriceProvider(fallback: _ThrowingProvider());
+      final quotes = await provider.fetchQuotes(['INFY', 'TCS']);
+      expect(quotes['INFY']!.price, 1525);
+      expect(quotes['INFY']!.source, 'Manual override');
+      expect(quotes.containsKey('TCS'), isFalse);
+    });
+
     test('invalid fallback quote is ignored', () async {
       final provider = PriorityMarketPriceProvider([
         _FakeProvider({'INFY': _quote('INFY', double.nan, 'Bad feed')}),
@@ -144,6 +164,16 @@ class _FakeProvider implements MarketPriceProvider {
   @override
   Future<Map<String, BasketPrice>> fetchQuotes(List<String> symbols) async =>
       {for (final symbol in symbols) if (quotes.containsKey(symbol)) symbol: quotes[symbol]!};
+
+  @override
+  void close() {}
+}
+
+class _ThrowingProvider implements MarketPriceProvider {
+  @override
+  Future<Map<String, BasketPrice>> fetchQuotes(List<String> symbols) async {
+    throw StateError('simulated provider outage');
+  }
 
   @override
   void close() {}

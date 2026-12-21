@@ -70,7 +70,14 @@ class PriorityMarketPriceProvider implements MarketPriceProvider {
           .where((symbol) => !output.containsKey(symbol))
           .toList();
       if (missing.isEmpty) break;
-      final quotes = await provider.fetchQuotes(missing);
+      Map<String, BasketPrice> quotes;
+      try {
+        quotes = await provider.fetchQuotes(missing);
+      } catch (_) {
+        // A failing source must not prevent later providers from supplying
+        // quotes for the remaining symbols.
+        continue;
+      }
       for (final entry in quotes.entries) {
         final key = entry.key.trim().toUpperCase();
         final quote = entry.value;
@@ -170,7 +177,13 @@ class PersistedManualPriceProvider implements MarketPriceProvider {
         .where((symbol) => !output.containsKey(symbol))
         .toList();
     if (missing.isNotEmpty) {
-      final quotes = await fallback.fetchQuotes(missing);
+      Map<String, BasketPrice> quotes;
+      try {
+        quotes = await fallback.fetchQuotes(missing);
+      } catch (_) {
+        // Manual overrides remain useful even when the online source is down.
+        return output;
+      }
       for (final entry in quotes.entries) {
         final key = _normalise(entry.key);
         final quote = entry.value;

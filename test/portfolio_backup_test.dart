@@ -265,4 +265,45 @@ void main() {
     expect(prefs.getString(PortfolioBackup.allocationKey), original);
   });
 
+  test('validate accepts a valid backup without changing preferences', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final originalBaskets = prefs.getString(PortfolioBackup.basketKey);
+    final bytes = Uint8List.fromList(utf8.encode(jsonEncode({
+      'format': 'basktiq-backup',
+      'schemaVersion': PortfolioBackup.schemaVersion,
+      'data': {
+        PortfolioBackup.basketKey: jsonEncode([
+          {'id': 'b2', 'name': 'Satellite', 'lines': [
+            {'symbol': 'TCS', 'name': 'TCS', 'weight': 100.0, 'price': 3400.0}
+          ]}
+        ]),
+        PortfolioBackup.holdingsKey: '[]',
+        PortfolioBackup.allocationKey: '{}',
+        PortfolioBackup.manualPricesKey: '{}',
+      }
+    })));
+
+    final validated = PortfolioBackup.validate(bytes);
+
+    expect(jsonDecode(validated[PortfolioBackup.basketKey]!).single['id'], 'b2');
+    expect(prefs.getString(PortfolioBackup.basketKey), originalBaskets);
+  });
+
+  test('validate rejects malformed nested data before confirmation', () async {
+    final bytes = Uint8List.fromList(utf8.encode(jsonEncode({
+      'format': 'basktiq-backup',
+      'schemaVersion': PortfolioBackup.schemaVersion,
+      'data': {
+        PortfolioBackup.basketKey: jsonEncode([
+          {'id': 'b2', 'name': 'Broken', 'lines': []}
+        ]),
+        PortfolioBackup.holdingsKey: '[]',
+        PortfolioBackup.allocationKey: '{}',
+        PortfolioBackup.manualPricesKey: '{}',
+      }
+    })));
+
+    expect(() => PortfolioBackup.validate(bytes), throwsFormatException);
+  });
+
 }

@@ -611,12 +611,12 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   }
 
   Future<void> _saveBasket() async {
-    if (_lines.isEmpty || (_weightTotal - 100).abs() > 0.05) {
-      setState(() => _error = 'Add constituents whose target weights total 100% before saving.');
-      return;
-    }
-    if (_lines.any((line) => line.symbol.trim().isEmpty) || _lines.map((line) => line.symbol.trim().toUpperCase()).toSet().length != _lines.length) {
-      setState(() => _error = 'Resolve every NSE ticker and remove duplicates before saving.');
+    final nonEmptySymbols = _lines
+        .map((line) => line.symbol.trim().toUpperCase())
+        .where((symbol) => symbol.isNotEmpty)
+        .toList();
+    if (nonEmptySymbols.toSet().length != nonEmptySymbols.length) {
+      setState(() => _error = 'Duplicate NSE symbols found. Resolve duplicates before saving.');
       return;
     }
     final name = _nameController.text.trim();

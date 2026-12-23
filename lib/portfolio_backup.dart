@@ -68,14 +68,13 @@ class PortfolioBackup {
         throw const FormatException('Backup contains an invalid or duplicate saved basket.');
       }
       final lines = basket['lines'];
-      if (lines is! List || lines.isEmpty) {
+      if (lines is! List) {
         throw const FormatException('Backup contains invalid saved basket lines.');
       }
       final symbols = <String>{};
       for (final line in lines) {
         if (line is! Map ||
             line['symbol'] is! String ||
-            (line['symbol'] as String).trim().isEmpty ||
             line['name'] is! String ||
             (line['name'] as String).trim().isEmpty ||
             line['weight'] is! num ||
@@ -85,9 +84,9 @@ class PortfolioBackup {
         final symbol = (line['symbol'] as String).trim().toUpperCase();
         final weight = (line['weight'] as num).toDouble();
         final price = (line['price'] as num).toDouble();
-        if (!symbols.add(symbol) ||
+        if ((symbol.isNotEmpty && !symbols.add(symbol)) ||
             !weight.isFinite ||
-            weight <= 0 ||
+            weight < 0 ||
             weight > 100 ||
             !price.isFinite ||
             price < 0) {

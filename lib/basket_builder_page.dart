@@ -259,54 +259,50 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
 
     if (accepted == true) {
       var resolvedSymbol = symbol.text.trim().toUpperCase();
-      if (resolvedSymbol.isEmpty) {
-        resolvedSymbol = (NseSymbolLookup.knownSymbol(name.text.trim()) ??
-            await NseSymbolLookup.resolve(name.text.trim()) ?? '').toUpperCase();
-      }
-      if (resolvedSymbol.isEmpty) {
-        if (mounted) setState(() => _error = 'Ticker not found automatically. Choose a matching NSE ticker or enter it manually.');
+      final duplicate = resolvedSymbol.isNotEmpty && _lines.asMap().entries.any((entry) =>
+          entry.key != index &&
+          entry.value.symbol.trim().toUpperCase() == resolvedSymbol);
+      if (duplicate) {
+        if (mounted) setState(() => _error = 'This stock is already in the basket. Edit the existing row instead of adding it twice.');
       } else {
-        final duplicate = _lines.asMap().entries.any((entry) =>
-            entry.key != index &&
-            entry.value.symbol.trim().toUpperCase() == resolvedSymbol);
-        if (duplicate) {
-          if (mounted) setState(() => _error = 'This stock is already in the basket. Edit the existing row instead of adding it twice.');
-        } else {
-          double? latestPrice;
+        double? latestPrice;
+        if (resolvedSymbol.isNotEmpty) {
           try {
             final quotes = await _priceProvider.fetchQuotes([resolvedSymbol]);
             latestPrice = quotes[resolvedSymbol]?.price;
           } catch (_) {}
-          final typedPrice = double.tryParse(price.text.trim());
-          final sameSymbol = old?.symbol.trim().toUpperCase() == resolvedSymbol;
-          final selectedPrice = latestPrice ??
-              (typedPrice != null && typedPrice.isFinite && typedPrice > 0
-                  ? typedPrice
-                  : (sameSymbol ? old?.price : null)) ??
-              0.0;
-          final previousSymbol = old?.symbol.trim().toUpperCase();
-          final line = _DraftLine(
-            symbol: resolvedSymbol,
-            name: name.text.trim(),
-            weight: double.parse(weight.text),
-            price: selectedPrice,
-          );
-          if (mounted) {
-            setState(() {
-              if (index == null) {
-                _lines.add(line);
-              } else {
-                _lines[index] = line;
-              }
-              _allocation = null;
-              if (previousSymbol != null) _stalePriceSymbols.remove(previousSymbol);
-              _stalePriceSymbols.remove(resolvedSymbol);
-              _error = null;
-              _notice = latestPrice == null
-                  ? 'Ticker saved. Latest quote was unavailable; refresh prices or enter a price before calculating.'
-                  : 'Ticker confirmed and latest available price filled for $resolvedSymbol.';
-            });
-          }
+        }
+        final typedPrice = double.tryParse(price.text.trim());
+        final sameSymbol = old?.symbol.trim().toUpperCase() == resolvedSymbol;
+        final selectedPrice = latestPrice ??
+            (typedPrice != null && typedPrice.isFinite && typedPrice > 0
+                ? typedPrice
+                : (sameSymbol ? old?.price : null)) ??
+            0.0;
+        final previousSymbol = old?.symbol.trim().toUpperCase();
+        final line = _DraftLine(
+          symbol: resolvedSymbol,
+          name: name.text.trim(),
+          weight: double.parse(weight.text),
+          price: selectedPrice,
+        );
+        if (mounted) {
+          setState(() {
+            if (index == null) {
+              _lines.add(line);
+            } else {
+              _lines[index] = line;
+            }
+            _allocation = null;
+            if (previousSymbol != null) _stalePriceSymbols.remove(previousSymbol);
+            if (resolvedSymbol.isNotEmpty) _stalePriceSymbols.remove(resolvedSymbol);
+            _error = null;
+            _notice = resolvedSymbol.isEmpty
+                ? 'Constituent saved without a ticker. Edit it and choose the correct NSE symbol before calculating.'
+                : latestPrice == null
+                    ? 'Ticker saved. Latest quote was unavailable; refresh prices or enter a price before calculating.'
+                    : 'Ticker confirmed and latest available price filled for $resolvedSymbol.';
+          });
         }
       }
     }

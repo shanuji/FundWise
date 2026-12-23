@@ -795,6 +795,18 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                     const Text('Start with a screenshot or add stocks manually.', textAlign: TextAlign.center),
                     const SizedBox(height: 12),
                     FilledButton.icon(onPressed: _importScreenshot, icon: const Icon(Icons.image_search), label: const Text('Import basket screenshot')),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: () => _editLine(),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add constituent manually'),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: _saveBasket,
+                      icon: const Icon(Icons.bookmark_add_outlined),
+                      label: const Text('Save empty basket'),
+                    ),
                   ],
                 ),
               ),

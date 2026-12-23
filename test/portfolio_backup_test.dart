@@ -110,15 +110,13 @@ void main() {
     expect(prefs.getString(PortfolioBackup.basketKey), original);
   });
 
-  test('rejects saved baskets without constituent lines', () async {
-    final prefs = await SharedPreferences.getInstance();
-    final original = prefs.getString(PortfolioBackup.basketKey);
+  test('accepts empty baskets for later portfolio allocation', () async {
     final bytes = Uint8List.fromList(utf8.encode(jsonEncode({
       'format': 'basktiq-backup',
       'schemaVersion': PortfolioBackup.schemaVersion,
       'data': {
         PortfolioBackup.basketKey: jsonEncode([
-          {'id': 'b1', 'name': 'Incomplete basket'}
+          {'id': 'b1', 'name': 'Tradebook allocation basket', 'lines': []}
         ]),
         PortfolioBackup.holdingsKey: '[]',
         PortfolioBackup.allocationKey: '{}',
@@ -126,8 +124,27 @@ void main() {
       }
     })));
 
-    await expectLater(PortfolioBackup.restore(bytes), throwsFormatException);
-    expect(prefs.getString(PortfolioBackup.basketKey), original);
+    final validated = PortfolioBackup.validate(bytes);
+    expect(jsonDecode(validated[PortfolioBackup.basketKey]!).single['lines'], isEmpty);
+  });
+
+  test('accepts partial baskets with unresolved ticker and zero price', () async {
+    final bytes = Uint8List.fromList(utf8.encode(jsonEncode({
+      'format': 'basktiq-backup',
+      'schemaVersion': PortfolioBackup.schemaVersion,
+      'data': {
+        PortfolioBackup.basketKey: jsonEncode([
+          {'id': 'b1', 'name': 'Draft', 'lines': [
+            {'symbol': '', 'name': 'OCR company name', 'weight': 0, 'price': 0}
+          ]}
+        ]),
+        PortfolioBackup.holdingsKey: '[]',
+        PortfolioBackup.allocationKey: '{}',
+        PortfolioBackup.manualPricesKey: '{}',
+      }
+    })));
+
+    expect(PortfolioBackup.validate(bytes), contains(PortfolioBackup.basketKey));
   });
 
   test('rejects malformed nested basket rows before changing preferences', () async {

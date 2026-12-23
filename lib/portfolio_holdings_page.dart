@@ -424,12 +424,13 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
     final unallocated = (holding.quantity.floor() - alreadyAssigned).clamp(0, holding.quantity.floor());
     // On the first allocation, preselect the full unallocated broker holding
     // in the first basket. The field remains editable and users can split it.
-    final hasAnyAllocation = existing.values.any((quantity) => quantity > 0);
     final controllers = <String, TextEditingController>{
       for (var i = 0; i < _baskets.length; i++)
         _baskets[i].id: TextEditingController(
-          text: (existing[_baskets[i].id] ??
-                  (!hasAnyAllocation && i == 0 ? unallocated : 0))
+          // Keep previous assignments, then place any still-unallocated
+          // shares in the first basket. The user can freely edit the split.
+          text: ((existing[_baskets[i].id] ?? 0) +
+                  (i == 0 ? unallocated : 0))
               .toString(),
         ),
     };

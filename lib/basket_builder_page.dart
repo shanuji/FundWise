@@ -141,10 +141,10 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     final symbol = TextEditingController(text: old?.symbol ?? '');
     final name = TextEditingController(text: old?.name ?? '');
     final nameFocus = FocusNode();
-    final weight = TextEditingController(
-        text: old == null ? '' : old.weight.toString());
+    final weight = TextEditingController(text: old == null ? '' : old.weight.toString());
     final price = TextEditingController(
-        text: old == null || old.price == 0 ? '' : old.price.toString());
+      text: old == null || old.price == 0 ? '' : old.price.toStringAsFixed(2),
+    );
     final form = GlobalKey<FormState>();
 
     final accepted = await showDialog<bool>(
@@ -154,81 +154,90 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
         content: Form(
           key: form,
           child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                RawAutocomplete<NseStockSuggestion>(
-                  textEditingController: name,
-                  focusNode: nameFocus,
-                  displayStringForOption: (option) => option.name,
-                  optionsBuilder: (value) => NseSymbolLookup.suggest(value.text),
-                  onSelected: (selection) {
-                    name.text = selection.name;
-                    symbol.text = selection.symbol;
-                  },
-                  fieldViewBuilder: (context, controller, focusNode, onSubmitted) =>
-                      TextFormField(
-                    controller: controller,
-                    focusNode: focusNode,
-                    decoration: const InputDecoration(
-                      labelText: 'Company / stock name',
-                      hintText: 'Start typing e.g. Ashok',
-                      suffixIcon: Icon(Icons.search_rounded),
-                    ),
-                    validator: (v) => v == null || v.trim().isEmpty ? 'Enter a name' : null,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              RawAutocomplete<NseStockSuggestion>(
+                textEditingController: name,
+                focusNode: nameFocus,
+                displayStringForOption: (option) => option.name,
+                optionsBuilder: (value) => NseSymbolLookup.suggest(value.text),
+                onSelected: (selection) async {
+                  name.text = selection.name;
+                  symbol.text = selection.symbol;
+                  price.text = 'Fetching…';
+                  try {
+                    final quotes = await _priceProvider.fetchQuotes([selection.symbol]);
+                    if (dialogContext.mounted) {
+                      price.text = quotes[selection.symbol.toUpperCase()]?.price.toStringAsFixed(2) ?? '';
+                    }
+                  } catch (_) {
+                    if (dialogContext.mounted) price.clear();
+                  }
+                },
+                fieldViewBuilder: (context, controller, focusNode, onSubmitted) =>
+                    TextFormField(
+                  controller: controller,
+                  focusNode: focusNode,
+                  decoration: const InputDecoration(
+                    labelText: 'Company / stock name',
+                    hintText: 'Edit the OCR name or search for the correct company',
+                    suffixIcon: Icon(Icons.search_rounded),
                   ),
-                  optionsViewBuilder: (context, onSelected, options) => Align(
-                    alignment: Alignment.topLeft,
-                    child: Material(
-                      elevation: 8,
-                      borderRadius: BorderRadius.circular(14),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 220, maxWidth: 340),
-                        child: ListView(
-                          padding: EdgeInsets.zero,
-                          shrinkWrap: true,
-                          children: options.map((option) => ListTile(
-                            dense: true,
-                            leading: const Icon(Icons.show_chart_rounded, color: _blue),
-                            title: Text(option.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                            subtitle: Text(option.symbol),
-                            onTap: () => onSelected(option),
-                          )).toList(),
-                        ),
+                  validator: (v) => v == null || v.trim().isEmpty ? 'Enter a name' : null,
+                ),
+                optionsViewBuilder: (context, onSelected, options) => Align(
+                  alignment: Alignment.topLeft,
+                  child: Material(
+                    elevation: 8,
+                    borderRadius: BorderRadius.circular(14),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 220, maxWidth: 340),
+                      child: ListView(
+                        padding: EdgeInsets.zero,
+                        shrinkWrap: true,
+                        children: options.map((option) => ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.show_chart_rounded, color: _blue),
+                          title: Text(option.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Text(option.symbol),
+                          onTap: () => onSelected(option),
+                        )).toList(),
                       ),
                     ),
                   ),
                 ),
-                TextFormField(
-                  controller: symbol,
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(labelText: 'NSE symbol'),
-                  validator: (v) => null,
+              ),
+              TextFormField(
+                controller: symbol,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(labelText: 'NSE symbol'),
+              ),
+              TextFormField(
+                controller: weight,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'Target weight (%)'),
+                validator: (v) {
+                  final n = double.tryParse(v ?? '');
+                  return n == null || !n.isFinite || n <= 0 || n > 100
+                      ? 'Enter a percentage above 0'
+                      : null;
+                },
+              ),
+              TextFormField(
+                controller: price,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'Latest share price (₹)',
+                  helperText: 'Auto-filled after choosing a ticker; you can edit it.',
                 ),
-                TextFormField(
-                  controller: weight,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(labelText: 'Target weight (%)'),
-                  validator: (v) {
-                    final n = double.tryParse(v ?? '');
-                    return n == null || !n.isFinite || n <= 0 || n > 100
-                        ? 'Enter a percentage above 0'
-                        : null;
-                  },
-                ),
-                TextFormField(
-                  controller: price,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(labelText: 'Current share price (₹)'),
-                  validator: (v) {
-                    final n = double.tryParse(v ?? '');
-                    return n == null || !n.isFinite || n <= 0
-                        ? 'Enter a valid price'
-                        : null;
-                  },
-                ),
-              ],
-            ),
+                validator: (v) {
+                  if ((v ?? '').trim().isEmpty) return null;
+                  final n = double.tryParse(v!.trim());
+                  return n == null || !n.isFinite || n <= 0
+                      ? 'Enter a valid price or leave it blank to refresh later'
+                      : null;
+                },
+              ),
+            ]),
           ),
         ),
         actions: [
@@ -255,46 +264,51 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
             await NseSymbolLookup.resolve(name.text.trim()) ?? '').toUpperCase();
       }
       if (resolvedSymbol.isEmpty) {
-        if (mounted) setState(() => _error = 'Ticker not found automatically. Please enter the NSE symbol for "${name.text.trim()}" and save again.');
-        nameFocus.dispose();
-        symbol.dispose();
-        name.dispose();
-        weight.dispose();
-        price.dispose();
-        return;
-      }
-      final duplicate = _lines.asMap().entries.any((entry) =>
-          entry.key != index &&
-          entry.value.symbol.trim().toUpperCase() == resolvedSymbol);
-      if (duplicate) {
-        if (mounted) {
-          setState(() => _error = 'This stock is already in the basket. Edit the existing row instead of adding it twice.');
-        }
-        nameFocus.dispose();
-        symbol.dispose();
-        name.dispose();
-        weight.dispose();
-        price.dispose();
-        return;
-      }
-      final previousSymbol = old?.symbol.trim().toUpperCase();
-      final line = _DraftLine(
-        symbol: resolvedSymbol,
-        name: name.text.trim(),
-        weight: double.parse(weight.text),
-        price: double.parse(price.text),
-      );
-      setState(() {
-        if (index == null) {
-          _lines.add(line);
+        if (mounted) setState(() => _error = 'Ticker not found automatically. Choose a matching NSE ticker or enter it manually.');
+      } else {
+        final duplicate = _lines.asMap().entries.any((entry) =>
+            entry.key != index &&
+            entry.value.symbol.trim().toUpperCase() == resolvedSymbol);
+        if (duplicate) {
+          if (mounted) setState(() => _error = 'This stock is already in the basket. Edit the existing row instead of adding it twice.');
         } else {
-          _lines[index] = line;
+          double? latestPrice;
+          try {
+            final quotes = await _priceProvider.fetchQuotes([resolvedSymbol]);
+            latestPrice = quotes[resolvedSymbol]?.price;
+          } catch (_) {}
+          final typedPrice = double.tryParse(price.text.trim());
+          final sameSymbol = old?.symbol.trim().toUpperCase() == resolvedSymbol;
+          final selectedPrice = latestPrice ??
+              (typedPrice != null && typedPrice.isFinite && typedPrice > 0
+                  ? typedPrice
+                  : (sameSymbol ? old?.price : null)) ??
+              0.0;
+          final previousSymbol = old?.symbol.trim().toUpperCase();
+          final line = _DraftLine(
+            symbol: resolvedSymbol,
+            name: name.text.trim(),
+            weight: double.parse(weight.text),
+            price: selectedPrice,
+          );
+          if (mounted) {
+            setState(() {
+              if (index == null) {
+                _lines.add(line);
+              } else {
+                _lines[index] = line;
+              }
+              _allocation = null;
+              if (previousSymbol != null) _stalePriceSymbols.remove(previousSymbol);
+              _stalePriceSymbols.remove(resolvedSymbol);
+              _error = null;
+              _notice = latestPrice == null
+                  ? 'Ticker saved. Latest quote was unavailable; refresh prices or enter a price before calculating.'
+                  : 'Ticker confirmed and latest available price filled for $resolvedSymbol.';
+            });
+          }
         }
-        _allocation = null;
-        if (previousSymbol != null) _stalePriceSymbols.remove(previousSymbol);
-        _stalePriceSymbols.remove(resolvedSymbol);
-        _error = null;
-      });
+      }
     }
     nameFocus.dispose();
     symbol.dispose();

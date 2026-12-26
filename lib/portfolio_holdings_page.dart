@@ -491,7 +491,13 @@ class _PortfolioHoldingsPageState extends State<PortfolioHoldingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final totalCost = _holdings.fold<double>(0, (sum, h) => sum + h.costValue);
+    // Corrupt local preference values must not turn the portfolio's
+    // headline cost total into NaN or infinity. Invalid rows remain visible
+    // for inspection, while valuation excludes their invalid cost basis.
+    final totalCost = _holdings.fold<double>(0, (sum, holding) =>
+        holding.costValue.isFinite && holding.costValue >= 0
+            ? sum + holding.costValue
+            : sum);
     final valuation = PortfolioValuation.calculate(_holdings.map((h) => PortfolioValuationInput(
       symbol: h.symbol, quantity: h.quantity, costValue: h.costValue,
       marketPrice: _quotes[h.symbol.toUpperCase()]?.price,

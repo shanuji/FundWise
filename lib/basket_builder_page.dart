@@ -163,7 +163,8 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                 onSelected: (selection) async {
                   name.text = selection.name;
                   symbol.text = selection.symbol;
-                  price.text = 'Fetching…';
+                  // Keep the editable field valid while the quote request runs.
+                  price.clear();
                   try {
                     final quotes = await _priceProvider.fetchQuotes([selection.symbol]);
                     if (dialogContext.mounted) {

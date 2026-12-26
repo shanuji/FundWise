@@ -85,4 +85,37 @@ void main() {
     );
   });
 
+  test('prefills all broker shares into first basket on first allocation', () {
+    expect(
+      PortfolioAllocationBook.suggestedBasketQuantities(
+        basketIds: ['teji', 'growth'],
+        existing: {},
+        holdingQuantity: 3,
+      ),
+      {'teji': 3, 'growth': 0},
+    );
+  });
+
+  test('preserves existing assignments and prefills only remaining shares', () {
+    expect(
+      PortfolioAllocationBook.suggestedBasketQuantities(
+        basketIds: ['teji', 'growth', 'income'],
+        existing: {'growth': 2, 'income': 1},
+        holdingQuantity: 7,
+      ),
+      {'teji': 4, 'growth': 2, 'income': 1},
+    );
+  });
+
+  test('does not add shares when existing assignments exceed latest holding', () {
+    expect(
+      PortfolioAllocationBook.suggestedBasketQuantities(
+        basketIds: ['teji', 'growth'],
+        existing: {'growth': 5},
+        holdingQuantity: 3,
+      ),
+      {'teji': 0, 'growth': 5},
+    );
+  });
+
 }

@@ -145,6 +145,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     final price = TextEditingController(
       text: old == null || old.price == 0 ? '' : old.price.toStringAsFixed(2),
     );
+    var priceManuallyEdited = false;
     final form = GlobalKey<FormState>();
 
     final accepted = await showDialog<bool>(
@@ -230,6 +231,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                   labelText: 'Latest share price (₹)',
                   helperText: 'Auto-filled after choosing a ticker; you can edit it.',
                 ),
+                onChanged: (_) => priceManuallyEdited = true,
                 validator: (v) {
                   if ((v ?? '').trim().isEmpty) return null;
                   final n = double.tryParse(v!.trim());
@@ -275,10 +277,12 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
         }
         final typedPrice = double.tryParse(price.text.trim());
         final sameSymbol = old?.symbol.trim().toUpperCase() == resolvedSymbol;
-        final selectedPrice = latestPrice ??
-            (typedPrice != null && typedPrice.isFinite && typedPrice > 0
+        final validTypedPrice = typedPrice != null &&
+            typedPrice.isFinite && typedPrice > 0;
+        final selectedPrice = (priceManuallyEdited && validTypedPrice
                 ? typedPrice
-                : (sameSymbol ? old?.price : null)) ??
+                : latestPrice) ??
+            (validTypedPrice ? typedPrice : (sameSymbol ? old?.price : null)) ??
             0.0;
         final previousSymbol = old?.symbol.trim().toUpperCase();
         final line = _DraftLine(

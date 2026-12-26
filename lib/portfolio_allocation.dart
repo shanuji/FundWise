@@ -24,6 +24,28 @@ class PortfolioAllocationBook {
   int unallocatedQuantity(String symbol, int holdingQuantity) =>
       holdingQuantity - allocatedQuantity(symbol);
 
+  /// Suggested editable quantities for the allocation dialog. Existing basket
+  /// assignments are retained and every remaining broker share is prefilled
+  /// into the first available basket.
+  static Map<String, int> suggestedBasketQuantities({
+    required List<String> basketIds,
+    required Map<String, int> existing,
+    required int holdingQuantity,
+  }) {
+    if (holdingQuantity < 0) {
+      throw ArgumentError.value(holdingQuantity, 'holdingQuantity');
+    }
+    final assigned = existing.values.fold<int>(0, (sum, quantity) {
+      if (quantity < 0) throw ArgumentError('Existing allocations cannot be negative.');
+      return sum + quantity;
+    });
+    final remaining = (holdingQuantity - assigned).clamp(0, holdingQuantity);
+    return {
+      for (var i = 0; i < basketIds.length; i++)
+        basketIds[i]: (existing[basketIds[i]] ?? 0) + (i == 0 ? remaining : 0),
+    };
+  }
+
   /// Removes a deleted basket from every symbol without changing other
   /// virtual allocations.
   void removeBasket(String basketId) {

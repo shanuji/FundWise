@@ -118,4 +118,34 @@ void main() {
     );
   });
 
+  test('does not let deleted or orphaned basket IDs consume suggested shares', () {
+    expect(
+      PortfolioAllocationBook.suggestedBasketQuantities(
+        basketIds: ['active'],
+        existing: {'deleted-basket': 3},
+        holdingQuantity: 5,
+      ),
+      {'active': 5},
+    );
+  });
+
+  test('rejects duplicate or blank basket IDs in allocation suggestions', () {
+    expect(
+      () => PortfolioAllocationBook.suggestedBasketQuantities(
+        basketIds: ['active', ' active '],
+        existing: {},
+        holdingQuantity: 5,
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      () => PortfolioAllocationBook.suggestedBasketQuantities(
+        basketIds: [''],
+        existing: {},
+        holdingQuantity: 5,
+      ),
+      throwsArgumentError,
+    );
+  });
+
 }

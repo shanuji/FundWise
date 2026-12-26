@@ -676,6 +676,18 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
     });
   }
 
+  void _startNewDraft() {
+    setState(() {
+      _editingBasketId = null;
+      _nameController.text = 'My new basket';
+      _lines.clear();
+      _stalePriceSymbols.clear();
+      _allocation = null;
+      _error = null;
+      _notice = 'Started a new basket draft. Previously saved baskets are unchanged.';
+    });
+  }
+
   Future<void> _deleteSaved(_SavedBasket basket) async {
     setState(() {
       _saved.removeWhere((item) => item.id == basket.id);
@@ -742,6 +754,15 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
                     focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFF48C8E8), width: 1.5)),
                   ),
                 ),
+                if (_editingBasketId != null)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: _startNewDraft,
+                      icon: const Icon(Icons.add_circle_outline, color: Colors.white),
+                      label: const Text('Start a new basket', style: TextStyle(color: Colors.white)),
+                    ),
+                  ),
               ],
             ),
           ),

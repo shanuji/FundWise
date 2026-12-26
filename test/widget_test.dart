@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:basktiq/main.dart';
+import 'package:basktiq/basket_builder_page.dart';
+import 'package:basktiq/market_data/market_price_provider.dart';
 import 'package:basktiq/nse_symbol_lookup.dart';
 
 void main() {
@@ -41,4 +43,19 @@ void main() {
     expect(find.text('Backup data'), findsOneWidget);
     expect(find.text('Restore backup'), findsOneWidget);
   });
+  testWidgets('can save an empty basket draft for later tradebook allocation', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: BasketBuilderPage(priceProvider: ManualMarketPriceProvider({})),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Save empty basket'), findsOneWidget);
+    await tester.tap(find.text('Save empty basket'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Saved baskets'), findsOneWidget);
+    expect(find.text('My new basket'), findsWidgets);
+    expect(find.text('Basket saved on this device.'), findsOneWidget);
+  });
+
 }

@@ -312,7 +312,9 @@ void main() {
       'schemaVersion': PortfolioBackup.schemaVersion,
       'data': {
         PortfolioBackup.basketKey: jsonEncode([
-          {'id': 'b2', 'name': 'Broken', 'lines': []}
+          {'id': 'b2', 'name': 'Broken', 'lines': [
+            {'symbol': 'TCS', 'name': 'TCS', 'weight': -1.0, 'price': 3400.0}
+          ]}
         ]),
         PortfolioBackup.holdingsKey: '[]',
         PortfolioBackup.allocationKey: '{}',

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -77,6 +78,33 @@ void main() {
     expect(find.text('Allocate NEOGEN'), findsOneWidget);
     final quantityField = tester.widget<TextFormField>(find.byType(TextFormField).first);
     expect(quantityField.controller?.text, '3');
+  });
+
+  testWidgets('saving an opened draft updates it instead of creating a duplicate', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: BasketBuilderPage(priceProvider: ManualMarketPriceProvider({})),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Save empty basket'));
+    await tester.pumpAndSettle();
+    final prefs = await SharedPreferences.getInstance();
+    final before = (jsonDecode(prefs.getString('basktiq_saved_target_baskets')!) as List)
+        .cast<Map>();
+    expect(before, hasLength(1));
+    final originalId = before.single['id'];
+
+    await tester.tap(find.text('My new basket').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Basket name'), 'Tradebook imports');
+    await tester.tap(find.text('Save empty basket'));
+    await tester.pumpAndSettle();
+
+    final after = (jsonDecode(prefs.getString('basktiq_saved_target_baskets')!) as List)
+        .cast<Map>();
+    expect(after, hasLength(1));
+    expect(after.single['id'], originalId);
+    expect(after.single['name'], 'Tradebook imports');
   });
 
 }

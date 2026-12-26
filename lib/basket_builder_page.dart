@@ -86,6 +86,7 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   final _nameController = TextEditingController(text: 'My new basket');
   final _lines = <_DraftLine>[];
   final _saved = <_SavedBasket>[];
+  String? _editingBasketId;
   final _stalePriceSymbols = <String>{};
   List<ImportedPosition> _tradebookPositions = [];
   int _tradebookTradeCount = 0;
@@ -625,27 +626,38 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
       setState(() => _error = 'Give this basket a name before saving.');
       return;
     }
-    final id = DateTime.now().microsecondsSinceEpoch.toString();
+    final _wasEditing = _editingBasketId != null && _saved.any((basket) => basket.id == _editingBasketId);
+    final id = _editingBasketId ?? DateTime.now().microsecondsSinceEpoch.toString();
+    final updated = _SavedBasket(
+      id,
+      name,
+      _lines.map((line) => _DraftLine(
+        symbol: line.symbol,
+        name: line.name,
+        weight: line.weight,
+        price: line.price,
+      )).toList(),
+    );
     setState(() {
-      _saved.insert(0, _SavedBasket(
-        id,
-        name,
-        _lines.map((line) => _DraftLine(
-          symbol: line.symbol,
-          name: line.name,
-          weight: line.weight,
-          price: line.price,
-        )).toList(),
-      ));
+      final existingIndex = _saved.indexWhere((basket) => basket.id == id);
+      if (existingIndex >= 0) {
+        _saved[existingIndex] = updated;
+      } else {
+        _saved.insert(0, updated);
+      }
+      _editingBasketId = id;
+      _error = null;
+      _notice = 'Saved basket “$name” updated.';
     });
     await _persistSaved();
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Basket saved on this device.')),
+      SnackBar(content: Text(_wasEditing ? 'Basket updated on this device.' : 'Basket saved on this device.')),
     );
   }
 
   void _openSaved(_SavedBasket basket) {
     setState(() {
+      _editingBasketId = basket.id;
       _nameController.text = basket.name;
       _lines
         ..clear()
@@ -665,7 +677,10 @@ class _BasketBuilderPageState extends State<BasketBuilderPage> {
   }
 
   Future<void> _deleteSaved(_SavedBasket basket) async {
-    setState(() => _saved.removeWhere((item) => item.id == basket.id));
+    setState(() {
+      _saved.removeWhere((item) => item.id == basket.id);
+      if (_editingBasketId == basket.id) _editingBasketId = null;
+    });
     await _persistSaved();
 
     // A deleted basket must not continue consuming the user's broker shares

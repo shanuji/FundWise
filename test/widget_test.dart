@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:basktiq/main.dart';
 import 'package:basktiq/basket_builder_page.dart';
 import 'package:basktiq/market_data/market_price_provider.dart';
+import 'package:basktiq/portfolio_holdings_page.dart';
 import 'package:basktiq/nse_symbol_lookup.dart';
 
 void main() {
@@ -57,6 +58,25 @@ void main() {
     expect(find.text('Saved baskets'), findsOneWidget);
     expect(find.text('My new basket'), findsWidgets);
     expect(find.text('Basket saved on this device.'), findsOneWidget);
+  });
+
+  testWidgets('allocation dialog pre-fills the full unallocated broker holding', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'basktiq_portfolio_holdings_v1': '[{"symbol":"NEOGEN","isin":"INE0XXX","quantity":3,"averageCost":100,"costValue":300,"realisedPnl":0}]',
+      'basktiq_saved_target_baskets': '[{"id":"teji","name":"Teji Mandi","lines":[]}]',
+      'basktiq_portfolio_allocations_v1': '{}',
+    });
+    await tester.pumpWidget(MaterialApp(
+      home: PortfolioHoldingsPage(priceProvider: ManualMarketPriceProvider({})),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Allocate'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Allocate NEOGEN'), findsOneWidget);
+    final quantityField = tester.widget<TextFormField>(find.byType(TextFormField).first);
+    expect(quantityField.controller?.text, '3');
   });
 
 }

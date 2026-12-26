@@ -35,14 +35,27 @@ class PortfolioAllocationBook {
     if (holdingQuantity < 0) {
       throw ArgumentError.value(holdingQuantity, 'holdingQuantity');
     }
-    final assigned = existing.values.fold<int>(0, (sum, quantity) {
+    final activeIds = <String>{};
+    for (final id in basketIds) {
+      final cleanId = id.trim();
+      if (cleanId.isEmpty || !activeIds.add(cleanId)) {
+        throw ArgumentError('Basket IDs must be non-empty and unique.');
+      }
+    }
+    // Ignore orphaned assignments to baskets that no longer exist. They
+    // aren't editable in this dialog and must not silently consume shares.
+    final activeExisting = <String, int>{};
+    for (final id in activeIds) {
+      final quantity = existing[id] ?? 0;
       if (quantity < 0) throw ArgumentError('Existing allocations cannot be negative.');
-      return sum + quantity;
-    });
+      activeExisting[id] = quantity;
+    }
+    final assigned = activeExisting.values.fold<int>(0, (sum, q) => sum + q);
     final remaining = (holdingQuantity - assigned).clamp(0, holdingQuantity);
     return {
       for (var i = 0; i < basketIds.length; i++)
-        basketIds[i]: (existing[basketIds[i]] ?? 0) + (i == 0 ? remaining : 0),
+        basketIds[i].trim(): activeExisting[basketIds[i].trim()]! +
+            (i == 0 ? remaining : 0),
     };
   }
 

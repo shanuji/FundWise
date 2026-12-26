@@ -53,10 +53,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Save empty basket'), findsOneWidget);
-    await tester.ensureVisible(find.text('Save empty basket'));
+    await tester.scrollUntilVisible(find.text('Save empty basket'), 180, scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('Save empty basket'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Saved baskets'));
+    await tester.scrollUntilVisible(find.text('Saved baskets'), 180, scrollable: find.byType(Scrollable).first);
 
     expect(find.text('Saved baskets'), findsOneWidget);
     expect(find.text('My new basket'), findsWidgets);
@@ -74,7 +74,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Allocate'));
+    await tester.scrollUntilVisible(find.text('Allocate'), 180, scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('Allocate'));
     await tester.pumpAndSettle();
 
@@ -98,7 +98,7 @@ void main() {
     expect(before, hasLength(1));
     final originalId = before.single['id'];
 
-    await tester.ensureVisible(find.text('My new basket').last);
+    await tester.scrollUntilVisible(find.text('My new basket').last, 180, scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('My new basket').last);
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Basket name'), 'Tradebook imports');
